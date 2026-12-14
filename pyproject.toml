@@ -1,7 +1,36 @@
 [project]
-name = "ai-free-sub"
+name = "wam-hide-and-seek"
 version = "0.1.0"
-description = "Add your description here"
+description = "Self-play of World Action Model (WAM) agents in a 2D grid hide-and-seek environment"
 readme = "README.md"
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "gymnasium>=1.4.0",
+    "imageio[ffmpeg]>=2.38.2",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pettingzoo>=1.28.0",
+    "tensorboard>=2.22.0",
+    "torch>=2.15.0",
+    "tqdm>=4.70.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
