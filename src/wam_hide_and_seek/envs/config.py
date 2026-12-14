@@ -1,0 +1,69 @@
+"""Environment configuration."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class EnvConfig:
+    """Settings of the 2D grid hide-and-seek environment.
+
+    The board is ``grid_size`` x ``grid_size`` with walls on the border, so agents
+    move in the ``(grid_size - 2)`` x ``(grid_size - 2)`` interior.
+    """
+
+    grid_size: int = 16
+    n_seekers: int = 1
+    n_hiders: int = 1
+
+    # Episode timing. The seeker cannot move or see during the first ``prep_steps``.
+    max_steps: int = 80
+    prep_steps: int = 20
+
+    # Vision: Euclidean radius in cells, blocked by walls (and boxes later).
+    # ``view_angle`` < 360 restricts vision to a cone around the facing direction.
+    view_radius: int = 5
+    view_angle: float = 360.0
+
+    # Map generation (all ranges are inclusive).
+    n_wall_segments: tuple[int, int] = (3, 6)
+    wall_segment_length: tuple[int, int] = (3, 8)
+    n_obstacles: tuple[int, int] = (4, 10)
+    # Minimum share of interior cells that must stay reachable.
+    min_free_ratio: float = 0.6
+    map_max_retries: int = 100
+
+    def __post_init__(self) -> None:
+        if self.grid_size < 5:
+            raise ValueError(f"grid_size must be >= 5, got {self.grid_size}")
+        if self.n_seekers < 1 or self.n_hiders < 1:
+            raise ValueError("n_seekers and n_hiders must be >= 1")
+        if self.max_steps < 1:
+            raise ValueError(f"max_steps must be >= 1, got {self.max_steps}")
+        if not 0 <= self.prep_steps < self.max_steps:
+            raise ValueError(
+                f"prep_steps must be in [0, max_steps), got {self.prep_steps} "
+                f"with max_steps={self.max_steps}"
+            )
+        if self.view_radius < 1:
+            raise ValueError(f"view_radius must be >= 1, got {self.view_radius}")
+        if not 0 < self.view_angle <= 360:
+            raise ValueError(f"view_angle must be in (0, 360], got {self.view_angle}")
+        for name in ("n_wall_segments", "wall_segment_length", "n_obstacles"):
+            lo, hi = getattr(self, name)
+            if not 0 <= lo <= hi:
+                raise ValueError(f"{name} must satisfy 0 <= lo <= hi, got {(lo, hi)}")
+        if self.wall_segment_length[0] < 1:
+            raise ValueError("wall_segment_length must be >= 1")
+        if not 0 < self.min_free_ratio <= 1:
+            raise ValueError(f"min_free_ratio must be in (0, 1], got {self.min_free_ratio}")
+        if self.map_max_retries < 1:
+            raise ValueError(f"map_max_retries must be >= 1, got {self.map_max_retries}")
+
+    @property
+    def n_agents(self) -> int:
+        return self.n_seekers + self.n_hiders
+
+    @property
+    def window_size(self) -> int:
+        """Side length of the egocentric observation window."""
+        return 2 * self.view_radius + 1
