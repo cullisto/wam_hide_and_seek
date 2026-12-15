@@ -4,6 +4,7 @@ from .actions import ACTION_DELTAS, DIRECTION_DELTAS, N_ACTIONS, Action, Directi
 from .config import EnvConfig
 from .maps import MapPool, format_map, generate_map
 from .pettingzoo_env import STATE_CHANNELS, HideAndSeekParallelEnv, parallel_env
+from .render import StepResult, render_frame, render_timeline, save_video
 from .vec_env import GRID_CHANNELS, VECTOR_FEATURES, EnvState, VecHideAndSeek
 from .visibility import (
     RayTable,
@@ -28,6 +29,7 @@ __all__ = [
     "HideAndSeekParallelEnv",
     "MapPool",
     "RayTable",
+    "StepResult",
     "VecHideAndSeek",
     "build_ray_table",
     "can_see",
@@ -35,6 +37,9 @@ __all__ = [
     "format_map",
     "generate_map",
     "parallel_env",
+    "render_frame",
+    "render_timeline",
+    "save_video",
     "visible_from_windows",
     "visible_window",
 ]

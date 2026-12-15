@@ -14,10 +14,11 @@ uv run pytest
 - Linux（Azure の GPU VM など）では、PyPI 版の torch が CUDA 対応版として入る。Windows では CPU 版になる。
 - Lint とフォーマット：`uv run ruff check .`、`uv run ruff format .`
 - 環境の速度計測：`uv run python scripts/bench_env.py`（`--help` でオプション一覧）
+- ランダムエージェントの動画：`uv run python scripts/random_rollout.py`（`output/random_rollout.mp4` に保存）
 
 ## 構成
 
 - `src/wam_hide_and_seek/`：パッケージ本体（環境・エージェント・学習）
 - `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）
-- `scripts/`：計測などの補助スクリプト
+- `scripts/`：速度計測や動画作成などの補助スクリプト
 - `tests/`：テスト
