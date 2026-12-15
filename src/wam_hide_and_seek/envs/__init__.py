@@ -3,20 +3,34 @@
 from .actions import ACTION_DELTAS, DIRECTION_DELTAS, N_ACTIONS, Action, Direction
 from .config import EnvConfig
 from .maps import MapPool, format_map, generate_map
-from .visibility import RayTable, build_ray_table, can_see, visible_window
+from .vec_env import GRID_CHANNELS, VECTOR_FEATURES, EnvState, VecHideAndSeek
+from .visibility import (
+    RayTable,
+    build_ray_table,
+    can_see,
+    extract_windows,
+    visible_from_windows,
+    visible_window,
+)
 
 __all__ = [
     "ACTION_DELTAS",
     "DIRECTION_DELTAS",
+    "GRID_CHANNELS",
     "N_ACTIONS",
+    "VECTOR_FEATURES",
     "Action",
     "Direction",
     "EnvConfig",
+    "EnvState",
     "MapPool",
     "RayTable",
+    "VecHideAndSeek",
     "build_ray_table",
     "can_see",
+    "extract_windows",
     "format_map",
     "generate_map",
+    "visible_from_windows",
     "visible_window",
 ]
