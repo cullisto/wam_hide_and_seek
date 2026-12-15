@@ -12,8 +12,9 @@ This rule is symmetric: A sees B through walls exactly when B sees A. A blocking
 is itself visible; what lies behind it is not. Agents never block vision.
 
 For every offset inside the ``(2r + 1)`` x ``(2r + 1)`` window the cells to check are
-computed once (:func:`build_ray_table`), independent of the map, so the check is a
-gather + ``any`` over a batch and works for blocking cells that move (boxes).
+computed once (:func:`build_ray_table`), independent of the map. At run time each
+agent's window of blocking cells is cut out and all rays are checked with one matrix
+product over the batch, so blocking cells may move (boxes).
 """
 
 import math
@@ -59,20 +60,21 @@ def segment_cells(dy: int, dx: int) -> tuple[list[tuple[int, int]], list[tuple[t
 
 @dataclass(frozen=True)
 class RayTable:
-    """Precomputed line-of-sight checks for every offset of the view window.
+    """Precomputed line-of-sight checks for every cell of the view window.
 
-    The offset ``(dy, dx)`` is stored at index ``(dy + r, dx + r)``. It is blocked
-    when, for some ``k``, both ``(a_dy, a_dx)[..., k]`` and ``(b_dy, b_dx)[..., k]``
-    (relative to the observer) are blocking. A single cell is stored with ``a == b``;
-    unused slots point at the observer's own cell, which is never blocking.
+    Window cells are numbered ``(dy + r) * S + (dx + r)`` for the offset ``(dy, dx)``.
+    The ray to a cell is blocked when one of its single cells blocks, or when both
+    cells of one of its corner pairs block. ``pair_a`` / ``pair_b`` list the distinct
+    corner pairs, and ``incidence[c, m]`` is 1 when feature ``c`` lies on the ray to
+    cell ``m``; features are the ``S * S`` window cells followed by the corner pairs.
+    The number of blocking features on every ray is then one matrix product.
     """
 
     radius: int
     view_angle: float
-    a_dy: np.ndarray  # (S, S, K) int
-    a_dx: np.ndarray
-    b_dy: np.ndarray
-    b_dx: np.ndarray
+    pair_a: np.ndarray  # (P,) int, window cell index
+    pair_b: np.ndarray  # (P,) int
+    incidence: np.ndarray  # (S * S + P, S * S) float32
     in_range: np.ndarray  # (S, S) bool: within the Euclidean view radius
     cone: np.ndarray  # (4, S, S) bool: within the view angle, per facing Direction
 
@@ -85,19 +87,25 @@ class RayTable:
 def build_ray_table(radius: int, view_angle: float = 360.0) -> RayTable:
     """Build the :class:`RayTable` for a view radius and angle (in degrees)."""
     s = 2 * radius + 1
-    offsets = range(-radius, radius + 1)
-    checks = {
-        (dy, dx): [(c, c) for c in cells] + pairs
-        for dy in offsets
-        for dx in offsets
-        for cells, pairs in [segment_cells(dy, dx)]
-    }
-    k = max(1, max(len(v) for v in checks.values()))
 
-    table = np.zeros((4, s, s, k), dtype=np.int64)  # a_dy, a_dx, b_dy, b_dx
-    for (dy, dx), pairs in checks.items():
-        for j, ((ay, ax), (by, bx)) in enumerate(pairs):
-            table[:, dy + radius, dx + radius, j] = (ay, ax, by, bx)
+    def index(dy: int, dx: int) -> int:
+        return (dy + radius) * s + (dx + radius)
+
+    rays = {}
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            cells, pairs = segment_cells(dy, dx)
+            pairs = [tuple(sorted((index(*a), index(*b)))) for a, b in pairs]
+            rays[index(dy, dx)] = ([index(*c) for c in cells], pairs)
+
+    corner_pairs = sorted({p for _, pairs in rays.values() for p in pairs})
+    pair_id = {p: s * s + i for i, p in enumerate(corner_pairs)}
+    incidence = np.zeros((s * s + len(corner_pairs), s * s), dtype=np.float32)
+    for m, (cells, pairs) in rays.items():
+        incidence[cells, m] = 1.0
+        incidence[[pair_id[p] for p in pairs], m] = 1.0
+    pair_a = np.array([a for a, _ in corner_pairs], dtype=np.int64)
+    pair_b = np.array([b for _, b in corner_pairs], dtype=np.int64)
 
     span = np.arange(-radius, radius + 1)
     dys, dxs = np.meshgrid(span, span, indexing="ij")
@@ -114,40 +122,53 @@ def build_ray_table(radius: int, view_angle: float = 360.0) -> RayTable:
                 cos = (dys * fy + dxs * fx) / norm
             cone[d] = (norm == 0) | (cos >= cos_half - 1e-9)
 
-    for arr in (table, in_range, cone):
+    for arr in (pair_a, pair_b, incidence, in_range, cone):
         arr.setflags(write=False)
-    return RayTable(radius, view_angle, *table, in_range=in_range, cone=cone)
+    return RayTable(radius, view_angle, pair_a, pair_b, incidence, in_range, cone)
 
 
-class _FlatGrid:
-    """Blocking cells padded by the view radius and flattened, for fast 1-D gathers.
+def extract_windows(grid: np.ndarray, pos: np.ndarray, radius: int, fill: bool) -> np.ndarray:
+    """Cut the ``(2r + 1)`` x ``(2r + 1)`` window around each agent out of a per-env grid.
 
-    Cells outside the board block vision, so windows never index out of range.
+    Args:
+        grid: ``(B, H, W)`` array.
+        pos: ``(B, A, 2)`` int, window centres ``(y, x)``.
+        radius: window radius ``r``.
+        fill: value for cells outside the board.
+
+    Returns:
+        ``(B, A, S, S)``; index ``(r + dy, r + dx)`` is the cell at offset ``(dy, dx)``.
     """
+    r = radius
+    padded = np.pad(grid, ((0, 0), (r, r), (r, r)), constant_values=fill)
+    b, hp, wp = padded.shape
+    span = np.arange(2 * r + 1)
+    offsets = span[:, None] * wp + span[None, :]  # (S, S), from the window's top-left
+    # After padding by r, the window's top-left corner sits at the agent's original (y, x).
+    top_left = np.arange(b)[:, None] * (hp * wp) + pos[..., 0] * wp + pos[..., 1]  # (B, A)
+    return padded.ravel().take(top_left[:, :, None, None] + offsets)
 
-    def __init__(self, blocking: np.ndarray, table: RayTable) -> None:
-        r = table.radius
-        padded = np.pad(blocking, ((0, 0), (r, r), (r, r)), constant_values=True)
-        _, hp, wp = padded.shape
-        self.flat = padded.ravel()
-        self.row = wp
-        self.cell = hp * wp
-        self.radius = r
-        # Ray checks as flat offsets relative to the observer: (S, S, K).
-        self.a_off = table.a_dy * wp + table.a_dx
-        self.b_off = table.b_dy * wp + table.b_dx
 
-    def base(self, pos: np.ndarray) -> np.ndarray:
-        """Flat index of each position; ``pos`` is ``(B, ..., 2)``."""
-        batch = np.arange(pos.shape[0]).reshape((-1,) + (1,) * (pos.ndim - 2))
-        y, x = pos[..., 0] + self.radius, pos[..., 1] + self.radius
-        return batch * self.cell + y * self.row + x
+def visible_from_windows(
+    blocking_windows: np.ndarray, facing: np.ndarray, table: RayTable
+) -> np.ndarray:
+    """Visible cells given each agent's window of blocking cells.
 
-    def blocked(self, base: np.ndarray, a_off: np.ndarray, b_off: np.ndarray) -> np.ndarray:
-        """Whether rays are blocked; offsets broadcast against ``base`` with a trailing K axis."""
-        a = self.flat.take(base + a_off)
-        b = self.flat.take(base + b_off)
-        return (a & b).any(axis=-1)
+    Args:
+        blocking_windows: ``(B, A, S, S)`` bool from :func:`extract_windows`, with
+            cells outside the board marked as blocking.
+        facing: ``(B, A)`` int, :class:`~.actions.Direction` of each agent.
+        table: ray table from :func:`build_ray_table`.
+
+    Returns:
+        ``(B, A, S, S)`` bool.
+    """
+    b, a, s, _ = blocking_windows.shape
+    flat = blocking_windows.reshape(b * a, s * s)
+    pairs = flat[:, table.pair_a] & flat[:, table.pair_b]
+    features = np.concatenate([flat, pairs], axis=1).astype(np.float32)
+    blocked = (features @ table.incidence).reshape(b, a, s, s) > 0
+    return ~blocked & table.in_range & table.cone[facing]
 
 
 def visible_window(
@@ -165,16 +186,30 @@ def visible_window(
         ``(B, A, S, S)`` bool; index ``(r + dy, r + dx)`` is the cell at offset
         ``(dy, dx)`` from the agent.
     """
-    s = table.size
-    grid = _FlatGrid(blocking, table)
-    # Only cells within the radius can be visible, so only those rays are traced.
-    iy, ix = np.nonzero(table.in_range)
-    base = grid.base(pos)[:, :, None, None]  # (B, A, 1, 1)
-    open_ = ~grid.blocked(base, grid.a_off[iy, ix], grid.b_off[iy, ix])  # (B, A, M)
+    windows = extract_windows(blocking, pos, table.radius, fill=True)
+    return visible_from_windows(windows, facing, table)
 
-    vis = np.zeros(pos.shape[:2] + (s, s), dtype=bool)
-    vis[:, :, iy, ix] = open_
-    return vis & table.cone[facing]
+
+def lookup_offsets(windows: np.ndarray, src: np.ndarray, dst: np.ndarray, radius: int):
+    """Look up, in each source agent's window, the cell where each target stands.
+
+    Args:
+        windows: ``(B, Ao, S, S)`` per-source windows.
+        src: ``(B, Ao, 2)`` int source positions.
+        dst: ``(B, At, 2)`` int target positions.
+        radius: window radius ``r``.
+
+    Returns:
+        ``(values, in_window, iy, ix)``, each ``(B, Ao, At)``: the window value at the
+        target (meaningless where ``in_window`` is False) and its window index.
+    """
+    delta = dst[:, None, :, :] - src[:, :, None, :]  # (B, Ao, At, 2)
+    in_window = (np.abs(delta) <= radius).all(axis=-1)
+    iy = np.clip(delta[..., 0] + radius, 0, 2 * radius)
+    ix = np.clip(delta[..., 1] + radius, 0, 2 * radius)
+    bi = np.arange(windows.shape[0])[:, None, None]
+    ai = np.arange(windows.shape[1])[None, :, None]
+    return windows[bi, ai, iy, ix], in_window, iy, ix
 
 
 def can_see(
@@ -196,15 +231,6 @@ def can_see(
     Returns:
         ``(B, Ao, At)`` bool.
     """
-    r, s = table.radius, table.size
-    delta = target_pos[:, None, :, :] - observer_pos[:, :, None, :]  # (B, Ao, At, 2)
-    in_window = (np.abs(delta) <= r).all(axis=-1)
-    iy = np.clip(delta[..., 0] + r, 0, s - 1)
-    ix = np.clip(delta[..., 1] + r, 0, s - 1)
-
-    grid = _FlatGrid(blocking, table)
-    base = grid.base(observer_pos)[:, :, None, None]  # (B, Ao, 1, 1)
-    blocked = grid.blocked(base, grid.a_off[iy, ix], grid.b_off[iy, ix])  # (B, Ao, At)
-
-    facing = observer_facing[:, :, None]
-    return in_window & table.in_range[iy, ix] & table.cone[facing, iy, ix] & ~blocked
+    vis = visible_window(blocking, observer_pos, observer_facing, table)
+    seen, in_window, _, _ = lookup_offsets(vis, observer_pos, target_pos, table.radius)
+    return seen & in_window

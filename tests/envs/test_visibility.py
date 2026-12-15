@@ -103,6 +103,38 @@ def test_visibility_is_symmetric_on_random_maps() -> None:
         assert np.array_equal(m, m.T)
 
 
+def naive_visible(walls: np.ndarray, src, radius: int) -> np.ndarray:
+    """Reference: check every ray cell by cell on the full map (360 degree view)."""
+    n = walls.shape[0]
+
+    def blocks(y: int, x: int) -> bool:
+        return not (0 <= y < n and 0 <= x < n) or bool(walls[y, x])
+
+    sy, sx = src
+    out = np.zeros((2 * radius + 1,) * 2, dtype=bool)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dy * dy + dx * dx > radius * radius:
+                continue
+            cells, pairs = segment_cells(dy, dx)
+            blocked = any(blocks(sy + cy, sx + cx) for cy, cx in cells) or any(
+                blocks(sy + ay, sx + ax) and blocks(sy + by, sx + bx)
+                for (ay, ax), (by, bx) in pairs
+            )
+            out[dy + radius, dx + radius] = not blocked
+    return out
+
+
+def test_batched_visibility_matches_naive_reference() -> None:
+    pool = MapPool.generate(EnvConfig(), n_maps=10, seed=3)
+    rng = np.random.default_rng(3)
+    pos = np.stack([rng.permutation(np.argwhere(~w))[:4] for w in pool.walls])  # (B, 4, 2)
+    vis = visible_window(pool.walls, pos, np.zeros(pos.shape[:2], dtype=np.int64), TABLE)
+    for b in range(len(pool)):
+        for i in range(pos.shape[1]):
+            assert np.array_equal(vis[b, i], naive_visible(pool.walls[b], pos[b, i], R))
+
+
 def test_can_see_matches_visible_window() -> None:
     pool = MapPool.generate(EnvConfig(), n_maps=8, seed=2)
     rng = np.random.default_rng(2)
