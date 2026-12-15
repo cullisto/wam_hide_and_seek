@@ -20,5 +20,6 @@ uv run pytest
 
 - `src/wam_hide_and_seek/`：パッケージ本体（環境・エージェント・学習）
 - `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）
+- `src/wam_hide_and_seek/ppo/`：PPO の自己対戦（ひな形。アルゴリズム部分は未実装で、`tests/ppo/test_algorithm.py` で確認しながら埋める）
 - `scripts/`：速度計測や動画作成などの補助スクリプト
 - `tests/`：テスト
