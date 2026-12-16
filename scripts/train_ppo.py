@@ -1,0 +1,155 @@
+"""Train seeker and hider with PPO self-play (experiment E1).
+
+Usage:
+    uv run python scripts/train_ppo.py --run-name e1_seed0 --seed 0
+    uv run python scripts/train_ppo.py --run-name e1_seed0 --seed 0 --resume
+
+Logs (TensorBoard) and the checkpoint go to output/<run-name>/.
+"""
+
+import argparse
+import dataclasses
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.tensorboard import SummaryWriter
+
+from wam_hide_and_seek.envs import N_ACTIONS, EnvConfig, MapPool, VecHideAndSeek
+from wam_hide_and_seek.ppo import (
+    ActorCritic,
+    OpponentPool,
+    PPOConfig,
+    collect_rollout,
+    compute_gae,
+    load_checkpoint,
+    ppo_update,
+    save_checkpoint,
+)
+
+ROLES = ("seeker", "hider")
+OTHER = {"seeker": "hider", "hider": "seeker"}
+
+
+def train(
+    cfg: PPOConfig,
+    env_cfg: EnvConfig,
+    run_dir: Path,
+    seed: int = 0,
+    n_maps: int = 1000,
+    device: str = "cpu",
+    checkpoint_minutes: float = 5.0,
+    resume: bool = False,
+) -> None:
+    torch.manual_seed(seed)
+    rng = np.random.default_rng(seed)
+    env = VecHideAndSeek(
+        env_cfg, cfg.num_envs, map_pool=MapPool.generate(env_cfg, n_maps, seed=seed), seed=seed
+    )
+
+    policies = {
+        role: ActorCritic(env.grid_shape, env.vector_size, N_ACTIONS, cfg.hidden_size).to(device)
+        for role in ROLES
+    }
+    optimizers = {
+        role: torch.optim.Adam(policies[role].parameters(), lr=cfg.learning_rate) for role in ROLES
+    }
+    pools = {role: OpponentPool(cfg.pool_size, cfg.latest_prob) for role in ROLES}
+
+    checkpoint_path = run_dir / "checkpoint.pt"
+    start = 0
+    if resume:
+        ckpt = load_checkpoint(checkpoint_path, device)
+        start = ckpt["iteration"]
+        for role in ROLES:
+            policies[role].load_state_dict(ckpt["policies"][role])
+            optimizers[role].load_state_dict(ckpt["optimizers"][role])
+            pools[role].snapshots = ckpt["pools"][role]
+        # Random streams are not restored: start new ones instead of replaying old maps.
+        rng = np.random.default_rng([seed, start])
+        torch.manual_seed(seed + start)
+        env.reset(seed=seed + start)
+        print(f"resumed from iteration {start}")
+
+    def save(iteration: int) -> None:
+        state = {
+            "iteration": iteration,
+            "policies": {role: policies[role].state_dict() for role in ROLES},
+            "optimizers": {role: optimizers[role].state_dict() for role in ROLES},
+            "pools": {role: pools[role].snapshots for role in ROLES},
+            "cfg": dataclasses.asdict(cfg),
+            "env_cfg": dataclasses.asdict(env_cfg),
+        }
+        save_checkpoint(checkpoint_path, state)
+
+    # Each iteration plays one batch of episodes per role.
+    steps_per_iteration = len(ROLES) * cfg.num_envs * env_cfg.max_steps
+    num_iterations = max(1, cfg.total_env_steps // steps_per_iteration)
+    last_save = time.monotonic()
+
+    with SummaryWriter(run_dir) as writer:
+        for iteration in range(start, num_iterations):
+            began = time.perf_counter()
+            env_steps = (iteration + 1) * steps_per_iteration
+            for role in ROLES:
+                policy = policies[role]
+                opponent = pools[OTHER[role]].sample(policies[OTHER[role]], rng)
+                rollout = collect_rollout(env, policy, opponent, role == "seeker", device)
+                # A rollout ends with its episodes, so there is nothing to bootstrap from.
+                last_value = torch.zeros_like(rollout.values[-1])
+                advantages, returns = compute_gae(
+                    rollout.rewards * cfg.reward_scale,
+                    rollout.values,
+                    rollout.dones,
+                    last_value,
+                    cfg.gamma,
+                    cfg.gae_lambda,
+                )
+                metrics = ppo_update(policy, optimizers[role], rollout, advantages, returns, cfg)
+                # Unscaled, so runs with different reward scales stay comparable.
+                metrics["episode_return"] = rollout.rewards.sum(dim=0).mean().item()
+                for name, value in metrics.items():
+                    writer.add_scalar(f"{role}/{name}", value, env_steps)
+
+            if (iteration + 1) % cfg.snapshot_interval == 0:
+                for role in ROLES:
+                    pools[role].add(policies[role])
+            writer.add_scalar(
+                "env_steps_per_s", steps_per_iteration / (time.perf_counter() - began), env_steps
+            )
+            if time.monotonic() - last_save > checkpoint_minutes * 60:
+                save(iteration + 1)
+                last_save = time.monotonic()
+        save(max(start, num_iterations))
+
+
+def main() -> None:
+    defaults = PPOConfig()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--run-name", required=True)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--num-envs", type=int, default=defaults.num_envs)
+    parser.add_argument("--total-env-steps", type=int, default=defaults.total_env_steps)
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--checkpoint-minutes", type=float, default=5.0)
+    parser.add_argument("--resume", action="store_true", help="continue from the run's checkpoint")
+    args = parser.parse_args()
+
+    run_dir = Path("output") / args.run_name
+    if (run_dir / "checkpoint.pt").exists() and not args.resume:
+        parser.error(f"{run_dir} already has a checkpoint; pass --resume or use another --run-name")
+    cfg = PPOConfig(num_envs=args.num_envs, total_env_steps=args.total_env_steps)
+    train(
+        cfg,
+        EnvConfig(),
+        run_dir,
+        seed=args.seed,
+        device=args.device,
+        checkpoint_minutes=args.checkpoint_minutes,
+        resume=args.resume,
+    )
+
+
+if __name__ == "__main__":
+    main()

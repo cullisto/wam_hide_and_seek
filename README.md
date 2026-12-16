@@ -15,10 +15,13 @@ uv run pytest
 - Lint とフォーマット：`uv run ruff check .`、`uv run ruff format .`
 - 環境の速度計測：`uv run python scripts/bench_env.py`（`--help` でオプション一覧）
 - ランダムエージェントの動画：`uv run python scripts/random_rollout.py`（`output/random_rollout.mp4` に保存）
+- PPO の学習：`uv run python scripts/train_ppo.py --run-name <名前>`（ログとチェックポイントは `output/<名前>/` に保存。`--resume` で再開）
+- 学習ログの表示：`uv run tensorboard --logdir output`
 
 ## 構成
 
 - `src/wam_hide_and_seek/`：パッケージ本体（環境・エージェント・学習）
 - `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）
-- `scripts/`：速度計測や動画作成などの補助スクリプト
+- `src/wam_hide_and_seek/ppo/`：PPO の自己対戦（方策ネットワーク、データ収集、更新、過去の相手のプール）
+- `scripts/`：PPO の学習、速度計測、動画作成のスクリプト
 - `tests/`：テスト
