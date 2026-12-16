@@ -29,7 +29,17 @@ def compute_gae(
     Returns:
         ``(advantages, returns)``, both ``(T, N)``, with ``returns = advantages + values``.
     """
-    raise NotImplementedError("compute_gae")
+    next_values = torch.cat([values[1:], last_value[None]])
+    not_done = (~dones).float()
+    deltas = rewards + gamma * next_values * not_done - values
+    T = deltas.shape[0]
+    advantages = torch.zeros_like(deltas)
+    gae = 0.0
+    for t in reversed(range(T)):
+        gae = deltas[t] + gamma * gae_lambda * not_done[t] * gae
+        advantages[t] = gae
+    returns = advantages + values
+    return advantages, returns
 
 
 def ppo_update(
