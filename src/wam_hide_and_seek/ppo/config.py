@@ -5,16 +5,20 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class PPOConfig:
-    """Common PPO starting values; none of them has been tuned for this environment.
+    """Common PPO starting values, only lightly adjusted to this environment.
+
+    ``num_envs`` and ``learning_rate`` come from a comparison of 2M-step runs (one seed
+    each). With 256 environments and 3e-4 the policies barely improved on random play:
+    more environments mean fewer updates for the same number of steps.
 
     A rollout always covers one whole episode (``EnvConfig.max_steps`` steps), so there
     is no rollout length here. See :mod:`~.rollout` for why.
     """
 
-    num_envs: int = 1024
+    num_envs: int = 64
     total_env_steps: int = 50_000_000
 
-    learning_rate: float = 3e-4
+    learning_rate: float = 1e-3
     gamma: float = 0.99
     gae_lambda: float = 0.95
     # Rewards are multiplied by this before computing advantages and returns. Unscaled
@@ -31,10 +35,12 @@ class PPOConfig:
     hidden_size: int = 128
 
     # Self-play: probability of facing the latest opponent instead of a past snapshot,
-    # number of snapshots kept, and iterations between snapshots.
+    # number of snapshots kept, and iterations between snapshots. The pool spans the last
+    # pool_size * snapshot_interval iterations, about 80% of a run with the defaults above;
+    # shorten the interval for short runs.
     latest_prob: float = 0.8
     pool_size: int = 20
-    snapshot_interval: int = 10
+    snapshot_interval: int = 200
 
     def __post_init__(self) -> None:
         for name in (
