@@ -1,8 +1,4 @@
-"""PPO self-play baseline.
-
-The functions that raise ``NotImplementedError`` are the algorithm itself, left to be
-written by hand; ``tests/ppo/test_algorithm.py`` checks them once they are filled in.
-"""
+"""PPO self-play baseline."""
 
 from .checkpoint import load_checkpoint, save_checkpoint
 from .config import PPOConfig

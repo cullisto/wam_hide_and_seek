@@ -1,4 +1,4 @@
-"""Tests of the parts of the PPO package that are already implemented."""
+"""Tests of the PPO config, rollout storage, observation helper and checkpoints."""
 
 import numpy as np
 import pytest

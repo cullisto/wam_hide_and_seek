@@ -1,9 +1,4 @@
-"""Checks for the hand-written PPO algorithm.
-
-While a function still raises ``NotImplementedError`` its tests are reported as xfailed.
-Once it is implemented they run for real: XPASS means correct, a failure is a bug. Remove
-the ``todo`` marks when everything passes.
-"""
+"""Tests of the PPO algorithm: GAE, network, rollout, update and opponent pool."""
 
 import numpy as np
 import pytest
@@ -20,8 +15,6 @@ from wam_hide_and_seek.ppo import (
     compute_gae,
     ppo_update,
 )
-
-todo = pytest.mark.xfail(raises=NotImplementedError, reason="not implemented yet")
 
 GRID, VEC = (5, 11, 11), 7
 
@@ -43,7 +36,6 @@ REWARDS = torch.tensor([[1.0], [2.0], [3.0]])
 VALUES = torch.tensor([[0.5], [1.0], [1.5]])
 
 
-@todo
 @pytest.mark.parametrize(
     ("dones", "expected"),
     [
@@ -66,7 +58,6 @@ def test_gae_matches_hand_calculation(dones: list[bool], expected: list[float]) 
 # --- ActorCritic -------------------------------------------------------------------
 
 
-@todo
 def test_network_shapes() -> None:
     policy = make_policy()
     grid, vector = random_obs(4, 3)
@@ -75,7 +66,6 @@ def test_network_shapes() -> None:
     assert values.shape == (4, 3)
 
 
-@todo
 def test_network_step_by_step_equals_whole_sequence() -> None:
     policy = make_policy()
     grid, vector = random_obs(4, 3)
@@ -90,7 +80,6 @@ def test_network_step_by_step_equals_whole_sequence() -> None:
 # --- collect_rollout -----------------------------------------------------------------
 
 
-@todo
 @pytest.mark.parametrize("learner_is_seeker", [True, False])
 def test_collect_rollout(learner_is_seeker: bool) -> None:
     cfg = EnvConfig(max_steps=12, prep_steps=4)
@@ -115,7 +104,6 @@ def test_collect_rollout(learner_is_seeker: bool) -> None:
 # --- ppo_update ----------------------------------------------------------------------
 
 
-@todo
 def test_update_favours_actions_with_positive_advantage() -> None:
     policy = make_policy()
     t, n = 5, 64
@@ -144,7 +132,6 @@ def test_update_favours_actions_with_positive_advantage() -> None:
 # --- OpponentPool ----------------------------------------------------------------------
 
 
-@todo
 def test_pool_returns_latest_or_snapshot() -> None:
     rng = np.random.default_rng(0)
     latest = nn.Linear(2, 2)
@@ -163,7 +150,6 @@ def test_pool_returns_latest_or_snapshot() -> None:
     assert pool.sample(latest, rng) is latest
 
 
-@todo
 def test_pool_size_is_limited() -> None:
     pool = OpponentPool(max_size=3, latest_prob=0.5)
     for _ in range(5):

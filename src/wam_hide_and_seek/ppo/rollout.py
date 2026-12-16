@@ -2,7 +2,7 @@
 
 ``N`` is the number of learning agents: ``num_envs`` times the agents per team.
 
-Things to know about the environment when filling in :func:`collect_rollout`:
+Things to know about the environment behind :func:`collect_rollout`:
 
 * All environments start together and every episode lasts ``max_steps`` steps. A rollout
   of ``T = max_steps`` steps is therefore exactly one episode per environment: the
