@@ -99,7 +99,7 @@ def train(
                 # A rollout ends with its episodes, so there is nothing to bootstrap from.
                 last_value = torch.zeros_like(rollout.values[-1])
                 advantages, returns = compute_gae(
-                    rollout.rewards,
+                    rollout.rewards * cfg.reward_scale,
                     rollout.values,
                     rollout.dones,
                     last_value,
@@ -107,6 +107,7 @@ def train(
                     cfg.gae_lambda,
                 )
                 metrics = ppo_update(policy, optimizers[role], rollout, advantages, returns, cfg)
+                # Unscaled, so runs with different reward scales stay comparable.
                 metrics["episode_return"] = rollout.rewards.sum(dim=0).mean().item()
                 for name, value in metrics.items():
                     writer.add_scalar(f"{role}/{name}", value, env_steps)

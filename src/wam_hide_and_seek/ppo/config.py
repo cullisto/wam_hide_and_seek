@@ -17,6 +17,10 @@ class PPOConfig:
     learning_rate: float = 3e-4
     gamma: float = 0.99
     gae_lambda: float = 0.95
+    # Rewards are multiplied by this before computing advantages and returns. Unscaled
+    # episode returns reach +-60; the value loss then dominates the clipped gradient and neither
+    # the value nor the policy learns well.
+    reward_scale: float = 0.1
     clip_coef: float = 0.2
     value_coef: float = 0.5
     entropy_coef: float = 0.01
@@ -44,6 +48,8 @@ class PPOConfig:
         ):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1, got {getattr(self, name)}")
+        if self.reward_scale <= 0:
+            raise ValueError(f"reward_scale must be > 0, got {self.reward_scale}")
         for name in ("gamma", "gae_lambda", "latest_prob"):
             if not 0 <= getattr(self, name) <= 1:
                 raise ValueError(f"{name} must be in [0, 1], got {getattr(self, name)}")

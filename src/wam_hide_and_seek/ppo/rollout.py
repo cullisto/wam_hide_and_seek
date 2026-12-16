@@ -86,6 +86,7 @@ def team_obs(
     )
 
 
+@torch.no_grad()
 def collect_rollout(
     env: VecHideAndSeek,
     learner: nn.Module,
@@ -102,4 +103,46 @@ def collect_rollout(
         learner_is_seeker: role of the learner.
         device: device of both policies and of the returned rollout.
     """
-    raise NotImplementedError("collect_rollout")
+    obs, _ = env.reset()
+    learner_team = env.is_seeker if learner_is_seeker else ~env.is_seeker
+    opponent_team = ~learner_team
+
+    N = env.num_envs * int(learner_team.sum())
+    N_opp = env.num_envs * int(opponent_team.sum())
+    rollout = Rollout.empty(env.cfg.max_steps, N, env.grid_shape, env.vector_size, device)
+    state = learner.initial_state(N, device)
+    state_opp = opponent.initial_state(N_opp, device)
+
+    for t in range(env.cfg.max_steps):
+        # learner
+        grid, vector = team_obs(obs, learner_team, device)  # (N, 5, 11, 11), (N, 7)
+        logits, values, state = learner(grid[None], vector[None], state)  # logits は (1, N, 5)
+
+        dist = torch.distributions.Categorical(logits=logits[0])  # [0] で T=1 の次元を外す
+        action = dist.sample()  # (N,)
+        log_prob = dist.log_prob(action)  # (N,)  PPO の更新で使うので記録する
+
+        # opponent
+        grid_opp, vector_opp = team_obs(obs, opponent_team, device)
+        logits_opp, _, state_opp = opponent(grid_opp[None], vector_opp[None], state_opp)
+
+        dist_opp = torch.distributions.Categorical(logits=logits_opp[0])
+        action_opp = dist_opp.sample()
+
+        actions = np.zeros((env.num_envs, env.n_agents), dtype=np.int64)
+        actions[:, learner_team] = action.reshape(env.num_envs, -1).cpu().numpy()
+        actions[:, opponent_team] = action_opp.reshape(env.num_envs, -1).cpu().numpy()
+
+        rollout.grid[t] = grid
+        rollout.vector[t] = vector
+        rollout.actions[t] = action
+        rollout.log_probs[t] = log_prob
+        rollout.values[t] = values[0]
+
+        obs, rewards, terminated, truncated, info = env.step(actions)
+        done = terminated | truncated
+        rollout.rewards[t] = torch.from_numpy(rewards[:, learner_team].reshape(-1))
+        rollout.dones[t] = torch.from_numpy(done[:, learner_team].reshape(-1))
+        rollout.active[t] = not learner_is_seeker or t >= env.cfg.prep_steps
+
+    return rollout

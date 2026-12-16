@@ -62,7 +62,7 @@ class ActorCritic(nn.Module):
         T, N = grid.shape[:2]
         x = grid.float().flatten(0, 1)  # (T*N, C, S, S)
         h = F.relu(self.conv1(x))  # (T*N, C1, S, S)
-        h = F.relu(self.conv2(h))  # (T*N, C2, S, S)
+        h = F.relu(self.conv2(h))  # (T*N, C2, S', S')
         h = h.reshape(T, N, -1)
         h = torch.cat([h, vector], dim=-1)  # (T, N, flat + F)
         h = F.relu(self.linear(h))  # (T, N, hidden_size)

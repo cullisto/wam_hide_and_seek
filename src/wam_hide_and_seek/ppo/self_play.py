@@ -1,5 +1,7 @@
 """Pool of past policies to play against."""
 
+import copy
+
 import numpy as np
 import torch
 from torch import nn
@@ -23,11 +25,20 @@ class OpponentPool:
 
     def add(self, policy: nn.Module) -> None:
         """Store a copy of ``policy``'s parameters, dropping a snapshot if the pool is full."""
-        raise NotImplementedError("OpponentPool.add")
+        snapshot = {name: w.detach().clone() for name, w in policy.state_dict().items()}
+        self.snapshots.append(snapshot)
+        if len(self.snapshots) > self.max_size:
+            self.snapshots.pop(0)
 
     def sample(self, latest: nn.Module, rng: np.random.Generator) -> nn.Module:
         """Choose an opponent: ``latest`` itself, or a new module holding a past snapshot.
 
         Must not modify ``latest``, and returns it while the pool is empty.
         """
-        raise NotImplementedError("OpponentPool.sample")
+        if not self.snapshots or rng.random() < self.latest_prob:
+            return latest
+
+        opponent = copy.deepcopy(latest)
+        i = rng.integers(len(self.snapshots))
+        opponent.load_state_dict(self.snapshots[i])
+        return opponent

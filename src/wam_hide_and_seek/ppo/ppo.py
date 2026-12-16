@@ -1,6 +1,7 @@
 """The PPO algorithm: advantage estimation and policy update."""
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from .config import PPOConfig
@@ -58,4 +59,55 @@ def ppo_update(
     Returns:
         Scalars to log, e.g. ``policy_loss``, ``value_loss``, ``entropy``, ``approx_kl``.
     """
-    raise NotImplementedError("ppo_update")
+    T, N = rollout.actions.shape
+
+    log_policy = []
+    log_value = []
+    log_entropy = []
+    log_approx_kl = []
+    for _ in range(cfg.update_epochs):
+        perm = torch.randperm(N, device=advantages.device)
+        for idx in perm.chunk(cfg.num_minibatches):
+            grid = rollout.grid[:, idx]
+            actions = rollout.actions[:, idx]
+            adv = advantages[:, idx]
+            vector = rollout.vector[:, idx]
+            old_log_probs = rollout.log_probs[:, idx]
+            active = rollout.active[:, idx]
+            ret = returns[:, idx]
+
+            state = policy.initial_state(len(idx), advantages.device)
+            logits, values, _ = policy(grid, vector, state)
+            dist = torch.distributions.Categorical(logits=logits)
+            new_log_probs = dist.log_prob(actions)
+
+            adv = (adv - adv[active].mean()) / (adv[active].std() + 1e-8)
+            ratio = (new_log_probs - old_log_probs).exp()
+            surr1 = ratio * adv
+            surr2 = torch.clamp(ratio, min=1.0 - cfg.clip_coef, max=1.0 + cfg.clip_coef) * adv
+            policy_loss = -torch.min(surr1, surr2)[active].mean()
+            value_loss = F.mse_loss(values, ret)
+            entropy_loss = -dist.entropy()[active].mean()
+
+            with torch.no_grad():
+                approx_kl = ((ratio - 1) - (new_log_probs - old_log_probs))[active].mean()
+
+            total_loss = policy_loss + cfg.value_coef * value_loss + cfg.entropy_coef * entropy_loss
+
+            optimizer.zero_grad()
+            total_loss.backward()
+            torch.nn.utils.clip_grad_norm_(policy.parameters(), max_norm=cfg.max_grad_norm)
+            optimizer.step()
+
+            log_policy.append(policy_loss)
+            log_value.append(value_loss)
+            log_entropy.append(entropy_loss)
+            log_approx_kl.append(approx_kl)
+
+    # Averages over all minibatches of all epochs.
+    return {
+        "policy_loss": torch.stack(log_policy).mean().item(),
+        "value_loss": torch.stack(log_value).mean().item(),
+        "entropy": -torch.stack(log_entropy).mean().item(),
+        "approx_kl": torch.stack(log_approx_kl).mean().item(),
+    }

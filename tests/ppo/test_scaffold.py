@@ -16,7 +16,13 @@ from wam_hide_and_seek.ppo import (
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"num_envs": 0}, {"gamma": 1.1}, {"latest_prob": -0.1}, {"num_envs": 2, "num_minibatches": 4}],
+    [
+        {"num_envs": 0},
+        {"gamma": 1.1},
+        {"latest_prob": -0.1},
+        {"reward_scale": 0.0},
+        {"num_envs": 2, "num_minibatches": 4},
+    ],
 )
 def test_invalid_config_is_rejected(kwargs: dict) -> None:
     with pytest.raises(ValueError):
