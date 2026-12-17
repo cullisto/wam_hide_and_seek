@@ -3,8 +3,10 @@
 Colours (Okabe-Ito, distinguishable with colour-vision deficiency): seekers are orange,
 hiders blue. Floor cells are tinted with the colour of the team that sees them, the white
 dot on an agent points where it faces, a yellow ring marks a hider that a seeker sees,
-and a blind agent (a seeker during preparation) is greyed out. The bar on top shows the
-episode so far, one segment per step: grey = preparation, blue = hidden, orange = found.
+and a blind agent (a seeker during preparation) is greyed out. Boxes are green; a locked
+one has a dark cross, and a held one a frame in the colour of its holder's team. The bar on
+top shows the episode so far, one segment per step: grey = preparation, blue = hidden,
+orange = found.
 """
 
 from collections.abc import Sequence
@@ -20,6 +22,7 @@ GRID_LINE = np.array([222, 222, 222], dtype=np.float32)
 WALL = np.array([64, 64, 64], dtype=np.float32)
 SEEKER = np.array([213, 94, 0], dtype=np.float32)
 HIDER = np.array([0, 114, 178], dtype=np.float32)
+BOX = np.array([0, 158, 115], dtype=np.float32)
 FOUND_RING = np.array([240, 228, 66], dtype=np.float32)
 GREY = np.array([150, 150, 150], dtype=np.float32)
 WHITE = np.array([255, 255, 255], dtype=np.float32)
@@ -69,6 +72,20 @@ def _blend(base: np.ndarray, color: np.ndarray, alpha: np.ndarray | float) -> np
     return base * (1 - alpha) + color * alpha
 
 
+def _box_tile(cell: int, locked: bool, frame: np.ndarray | None) -> np.ndarray:
+    """Picture ``(cell, cell, 3)`` of a box; ``frame`` is the colour of a thick border."""
+    c = (np.arange(cell) + 0.5) / cell - 0.5
+    y, x = np.abs(c)[:, None], np.abs(c)[None, :]
+    edge = np.maximum(y, x)[..., None]
+    tile = np.where(edge > 0.44, WALL, BOX)
+    if locked:
+        cross = (np.abs(y - x) < 0.09)[..., None] & (edge < 0.36)
+        tile = np.where(cross, WALL, tile)
+    if frame is not None:
+        tile = np.where(edge > 0.33, frame, tile)
+    return tile
+
+
 def render_frame(
     walls: np.ndarray,
     pos: np.ndarray,
@@ -76,6 +93,9 @@ def render_frame(
     is_seeker: np.ndarray,
     visible: np.ndarray,
     cell: int = 24,
+    box_pos: np.ndarray | None = None,
+    box_locked: np.ndarray | None = None,
+    held: np.ndarray | None = None,
 ) -> np.ndarray:
     """Draw the board.
 
@@ -87,6 +107,9 @@ def render_frame(
         visible: ``(A, S, S)`` cells each agent sees in its window (``obs["grid"]``
             channel ``visible``).
         cell: pixels per cell.
+        box_pos: ``(K, 2)`` int positions of the boxes; None draws no boxes.
+        box_locked: ``(K,)`` bool.
+        held: ``(A,)`` int, index of the box each agent holds, -1 for none.
 
     Returns:
         ``(H * cell, W * cell, 3)`` uint8 RGB image.
@@ -107,6 +130,12 @@ def render_frame(
         lines[::cell] = lines[:, ::cell] = True
         on_floor = floor.repeat(cell, axis=0).repeat(cell, axis=1)
         img = np.where(lines & on_floor, _blend(img, GRID_LINE, 0.6), img)
+
+    if box_pos is not None:
+        holder = {int(k): SEEKER if is_seeker[i] else HIDER for i, k in enumerate(held) if k >= 0}
+        for k, (y, x) in enumerate(box_pos):
+            tile = _box_tile(cell, bool(box_locked[k]), holder.get(k))
+            img[y * cell : (y + 1) * cell, x * cell : (x + 1) * cell] = tile
 
     blind = ~visible.astype(bool).any(axis=(1, 2))
     for i, (y, x) in enumerate(pos):

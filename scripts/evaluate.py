@@ -49,7 +49,7 @@ def main() -> None:
     if len({run.name for run in args.runs}) < len(args.runs):
         parser.error("the run directories must have different names")
 
-    policies: dict[str, dict[str, nn.Module]] = {role: {"random": RandomPolicy()} for role in ROLES}
+    policies: dict[str, dict[str, nn.Module]] = {role: {} for role in ROLES}
     env_cfg = None
     for run in args.runs:
         if not (run / "checkpoint.pt").exists():
@@ -60,6 +60,8 @@ def main() -> None:
         env_cfg = run_cfg
         for role in ROLES:
             policies[role].update(loaded[role])
+    for role in ROLES:
+        policies[role] = {"random": RandomPolicy(env_cfg.n_actions), **policies[role]}
 
     map_pool = MapPool.generate(env_cfg, args.n_maps, seed=EVAL_MAP_SEED)
     results = {

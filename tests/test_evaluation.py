@@ -108,6 +108,15 @@ def test_load_run_names_policies_by_training_steps(tmp_path) -> None:
     assert list(load_run(tmp_path / "run")[1]["seeker"]) == ["run"]
 
 
+def test_random_policies_play_with_boxes() -> None:
+    cfg = EnvConfig(n_boxes=2)
+    pool = MapPool.generate(cfg, 5, seed=0)
+    policy = RandomPolicy(cfg.n_actions)
+    assert play_match(policy, policy, cfg, pool, episodes=8).seeker_returns.shape == (8,)
+    frames, _ = record_episode(policy, policy, cfg, pool)
+    assert len(frames) == cfg.max_steps + 1
+
+
 def test_record_episode() -> None:
     cfg = EnvConfig(n_seekers=1, n_hiders=2, max_steps=12, prep_steps=4)
     pool = MapPool.generate(cfg, 5, seed=0)

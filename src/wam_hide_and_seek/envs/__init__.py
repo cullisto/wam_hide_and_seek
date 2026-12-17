@@ -1,11 +1,23 @@
 """2D grid hide-and-seek environment."""
 
-from .actions import ACTION_DELTAS, DIRECTION_DELTAS, N_ACTIONS, Action, Direction
+from .actions import ACTION_DELTAS, DIRECTION_DELTAS, N_ACTIONS, N_BOX_ACTIONS, Action, Direction
 from .config import EnvConfig
 from .maps import MapPool, format_map, generate_map
-from .pettingzoo_env import STATE_CHANNELS, HideAndSeekParallelEnv, parallel_env
+from .pettingzoo_env import (
+    BOX_STATE_CHANNELS,
+    STATE_CHANNELS,
+    HideAndSeekParallelEnv,
+    parallel_env,
+)
 from .render import StepResult, render_frame, render_timeline, save_video
-from .vec_env import GRID_CHANNELS, VECTOR_FEATURES, EnvState, VecHideAndSeek
+from .vec_env import (
+    BOX_GRID_CHANNELS,
+    BOX_VECTOR_FEATURES,
+    GRID_CHANNELS,
+    VECTOR_FEATURES,
+    EnvState,
+    VecHideAndSeek,
+)
 from .visibility import (
     RayTable,
     build_ray_table,
@@ -17,9 +29,13 @@ from .visibility import (
 
 __all__ = [
     "ACTION_DELTAS",
+    "BOX_GRID_CHANNELS",
+    "BOX_STATE_CHANNELS",
+    "BOX_VECTOR_FEATURES",
     "DIRECTION_DELTAS",
     "GRID_CHANNELS",
     "N_ACTIONS",
+    "N_BOX_ACTIONS",
     "STATE_CHANNELS",
     "VECTOR_FEATURES",
     "Action",

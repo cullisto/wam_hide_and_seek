@@ -25,13 +25,17 @@ ROLES = ("seeker", "hider")
 class RandomPolicy(nn.Module):
     """Chooses every action with equal probability; same interface as ``ActorCritic``."""
 
+    def __init__(self, n_actions: int = N_ACTIONS) -> None:
+        super().__init__()
+        self.n_actions = n_actions
+
     def initial_state(self, n: int, device: torch.device | str = "cpu") -> torch.Tensor:
         return torch.zeros(1, n, 1, device=device)
 
     def forward(
         self, grid: torch.Tensor, vector: torch.Tensor, state: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        logits = torch.zeros(*grid.shape[:2], N_ACTIONS, device=grid.device)
+        logits = torch.zeros(*grid.shape[:2], self.n_actions, device=grid.device)
         return logits, torch.zeros(grid.shape[:2], device=grid.device), state
 
 
@@ -110,7 +114,7 @@ def load_run(
     steps_per_iteration = len(ROLES) * cfg["num_envs"] * env_cfg.max_steps
 
     def build(state_dict: dict) -> nn.Module:
-        policy = ActorCritic(env.grid_shape, env.vector_size, N_ACTIONS, cfg["hidden_size"])
+        policy = ActorCritic(env.grid_shape, env.vector_size, env.n_actions, cfg["hidden_size"])
         policy.load_state_dict(state_dict)
         return policy.to(device)
 

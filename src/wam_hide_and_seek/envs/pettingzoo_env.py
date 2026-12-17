@@ -11,13 +11,13 @@ import numpy as np
 from gymnasium import spaces
 from pettingzoo import ParallelEnv
 
-from .actions import N_ACTIONS
 from .config import EnvConfig
 from .maps import MapPool
 from .render import StepResult, render_frame, render_timeline
 from .vec_env import DEFAULT_POOL_SIZE, VecHideAndSeek
 
 STATE_CHANNELS = ("wall", "seeker", "hider")
+BOX_STATE_CHANNELS = ("box", "locked_box")  # further channels in games with boxes
 
 
 class HideAndSeekParallelEnv(ParallelEnv):
@@ -75,9 +75,10 @@ class HideAndSeekParallelEnv(ParallelEnv):
             )
             for a in self.possible_agents
         }
-        self.action_spaces = {a: spaces.Discrete(N_ACTIONS) for a in self.possible_agents}
+        self.action_spaces = {a: spaces.Discrete(self.cfg.n_actions) for a in self.possible_agents}
         n = self.cfg.grid_size
-        self.state_space = spaces.Box(0, 1, (len(STATE_CHANNELS), n, n), np.uint8)
+        channels = len(STATE_CHANNELS) + len(BOX_STATE_CHANNELS) * (self.cfg.n_boxes > 0)
+        self.state_space = spaces.Box(0, 1, (channels, n, n), np.uint8)
 
     def observation_space(self, agent: str) -> spaces.Dict:
         return self.observation_spaces[agent]
@@ -126,15 +127,22 @@ class HideAndSeekParallelEnv(ParallelEnv):
         )
 
     def state(self) -> np.ndarray:
-        """Full board of the last returned step: walls, seekers, hiders ``(3, H, W)`` uint8."""
+        """Full board of the last returned step, ``(C, H, W)`` uint8.
+
+        The channels are ``STATE_CHANNELS``, followed by ``BOX_STATE_CHANNELS`` in games
+        with boxes.
+        """
         if self._info is None:
             raise RuntimeError("call reset() before state()")
-        n = self.cfg.grid_size
-        state = np.zeros((len(STATE_CHANNELS), n, n), dtype=np.uint8)
+        state = np.zeros(self.state_space.shape, dtype=np.uint8)
         state[0] = self._env.map_pool.walls[self._info["map_idx"][0]]
         pos = self._info["pos"][0]
         for channel, team in ((1, self._env.is_seeker), (2, ~self._env.is_seeker)):
             state[channel, pos[team, 0], pos[team, 1]] = 1
+        if self.cfg.n_boxes:
+            y, x = self._info["box_pos"][0].T
+            state[3, y, x] = 1
+            state[4, y, x] = self._info["box_locked"][0]
         return state
 
     def render(self) -> np.ndarray:
@@ -149,6 +157,9 @@ class HideAndSeekParallelEnv(ParallelEnv):
             self._info["facing"][0],
             self._env.is_seeker,
             self._visible,
+            box_pos=self._info["box_pos"][0],
+            box_locked=self._info["box_locked"][0],
+            held=self._info["held"][0],
         )
         bar = render_timeline(self._history, self.cfg.max_steps, frame.shape[1])
         return np.concatenate([bar, frame])
@@ -163,12 +174,17 @@ class HideAndSeekParallelEnv(ParallelEnv):
         }
 
     def _split_info(self, info: dict) -> dict:
-        """Per-agent privileged info: ``sees[j]`` tells whether the agent sees agent j."""
+        """Per-agent privileged info.
+
+        ``sees[j]`` tells whether the agent sees agent j, and ``held`` is the index of the
+        box the agent holds (-1 for none).
+        """
         return {
             a: {
                 "pos": info["pos"][0, i].copy(),
                 "facing": int(info["facing"][0, i]),
                 "sees": info["sees"][0, i].copy(),
+                "held": int(info["held"][0, i]),
                 "t": int(info["t"][0]),
                 "map_idx": int(info["map_idx"][0]),
             }
