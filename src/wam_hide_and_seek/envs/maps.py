@@ -1,8 +1,9 @@
 """Random map generation.
 
 A map is a ``(grid_size, grid_size)`` bool array where ``True`` marks a wall.
-Every map has walls on its border and a single connected region of free cells:
-pockets cut off by random walls are filled in, so agents can always reach each other.
+Every map has walls on its border and a single connected region of free cells, so agents
+can always reach each other. Walls are either random segments, where the pockets they cut off
+are filled in, or split the board into rooms joined by doors (``EnvConfig.n_rooms``).
 """
 
 from collections import deque
@@ -65,12 +66,54 @@ def _random_walls(cfg: EnvConfig, rng: np.random.Generator) -> np.ndarray:
     return walls
 
 
+def _room_walls(cfg: EnvConfig, rng: np.random.Generator) -> np.ndarray:
+    """Rooms made by splitting the board again and again with walls that have one door each.
+
+    There are fewer rooms than drawn from ``cfg.n_rooms`` when none of them can be split.
+    """
+    n, small = cfg.grid_size, cfg.min_room_size
+    walls = np.zeros((n, n), dtype=bool)
+    walls[0, :] = walls[-1, :] = walls[:, 0] = walls[:, -1] = True
+
+    rooms = [(slice(1, n - 1), slice(1, n - 1))]  # (rows, columns) of each room
+    for _ in range(rng.integers(cfg.n_rooms[0], cfg.n_rooms[1] + 1) - 1):
+        splits = []
+        for i, (ys, xs) in enumerate(rooms):
+            # A new wall must not end at a door, which it would block.
+            for y in range(ys.start + small, ys.stop - small):
+                if walls[y, xs.start - 1] and walls[y, xs.stop]:
+                    splits.append(
+                        (i, (y, xs), (slice(ys.start, y), xs), (slice(y + 1, ys.stop), xs))
+                    )
+            for x in range(xs.start + small, xs.stop - small):
+                if walls[ys.start - 1, x] and walls[ys.stop, x]:
+                    splits.append(
+                        (i, (ys, x), (ys, slice(xs.start, x)), (ys, slice(x + 1, xs.stop)))
+                    )
+        if not splits:
+            break
+        i, wall, *halves = splits[rng.integers(len(splits))]
+        walls[wall] = True
+        line = walls[wall]  # a view of the new wall
+        line[rng.integers(len(line))] = False
+        rooms[i : i + 1] = halves
+
+    for _ in range(rng.integers(cfg.n_obstacles[0], cfg.n_obstacles[1] + 1)):
+        y, x = rng.integers(1, n - 1, size=2)
+        if not walls[y, x]:
+            walls[y, x] = True
+            if not is_connected(~walls):  # it blocks a door or cuts off a corner
+                walls[y, x] = False
+    return walls
+
+
 def generate_map(cfg: EnvConfig, rng: np.random.Generator) -> np.ndarray:
     """Generate one map whose free cells are connected and cover enough of the board."""
+    make_walls = _random_walls if cfg.n_rooms is None else _room_walls
     interior = (cfg.grid_size - 2) ** 2
     min_free = max(cfg.n_agents + cfg.n_boxes, int(np.ceil(cfg.min_free_ratio * interior)))
     for _ in range(cfg.map_max_retries):
-        free = largest_component(~_random_walls(cfg, rng))
+        free = largest_component(~make_walls(cfg, rng))
         if int(free.sum()) >= min_free:
             return ~free
     raise RuntimeError(

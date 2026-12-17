@@ -29,7 +29,11 @@ class EnvConfig:
     view_radius: int = 5
     view_angle: float = 360.0
 
-    # Map generation (all ranges are inclusive).
+    # Map generation (all ranges are inclusive). By default walls are random segments. With
+    # ``n_rooms`` they split the board into that many rooms joined by doors one cell wide,
+    # each room at least ``min_room_size`` cells in both directions.
+    n_rooms: tuple[int, int] | None = None
+    min_room_size: int = 3
     n_wall_segments: tuple[int, int] = (3, 6)
     wall_segment_length: tuple[int, int] = (3, 8)
     n_obstacles: tuple[int, int] = (4, 10)
@@ -61,6 +65,10 @@ class EnvConfig:
                 raise ValueError(f"{name} must satisfy 0 <= lo <= hi, got {(lo, hi)}")
         if self.wall_segment_length[0] < 1:
             raise ValueError("wall_segment_length must be >= 1")
+        if self.n_rooms is not None and not 1 <= self.n_rooms[0] <= self.n_rooms[1]:
+            raise ValueError(f"n_rooms must satisfy 1 <= lo <= hi, got {self.n_rooms}")
+        if self.min_room_size < 1:
+            raise ValueError(f"min_room_size must be >= 1, got {self.min_room_size}")
         if not 0 < self.min_free_ratio <= 1:
             raise ValueError(f"min_free_ratio must be in (0, 1], got {self.min_free_ratio}")
         if self.map_max_retries < 1:

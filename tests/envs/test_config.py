@@ -23,6 +23,9 @@ def test_defaults_follow_the_experiment_plan() -> None:
         {"n_obstacles": (5, 2)},
         {"wall_segment_length": (0, 3)},
         {"min_free_ratio": 0},
+        {"n_rooms": (0, 2)},
+        {"n_rooms": (3, 2)},
+        {"min_room_size": 0},
     ],
 )
 def test_invalid_values_are_rejected(kwargs: dict) -> None:

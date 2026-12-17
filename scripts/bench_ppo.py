@@ -70,13 +70,25 @@ def main() -> None:
     parser.add_argument("--num-envs", type=int, nargs="+", default=[64, 512, 2048])
     parser.add_argument("--envs-per-minibatch", type=int, default=64)
     parser.add_argument("--n-boxes", type=int, default=0)
+    parser.add_argument(
+        "--n-rooms",
+        type=int,
+        nargs=2,
+        metavar=("MIN", "MAX"),
+        help="split the maps into rooms joined by doors instead of placing random walls",
+    )
+    parser.add_argument("--prep-steps", type=int, default=EnvConfig().prep_steps)
     parser.add_argument("--iterations", type=int, default=3)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
     if args.iterations < 1 or args.envs_per_minibatch < 1:
         parser.error("--iterations and --envs-per-minibatch must be >= 1")
 
-    env_cfg = EnvConfig(n_boxes=args.n_boxes)
+    env_cfg = EnvConfig(
+        n_boxes=args.n_boxes,
+        n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
+        prep_steps=args.prep_steps,
+    )
     pool = MapPool.generate(env_cfg, n_maps=300, seed=0)
     name = torch.cuda.get_device_name() if args.device.startswith("cuda") else args.device
     print(f"device: {name}, boxes: {env_cfg.n_boxes}")

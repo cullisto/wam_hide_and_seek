@@ -72,3 +72,46 @@ def test_generation_fails_loudly_when_impossible() -> None:
     cfg = EnvConfig(min_free_ratio=1.0, n_obstacles=(1, 1), map_max_retries=3)
     with pytest.raises(RuntimeError):
         generate_map(cfg, np.random.default_rng(0))
+
+
+def doors_of(walls: np.ndarray) -> np.ndarray:
+    """Free cells between two walls; without obstacles these are exactly the doors."""
+    up, down, left, right = walls[:-2, 1:-1], walls[2:, 1:-1], walls[1:-1, :-2], walls[1:-1, 2:]
+    doors = np.zeros_like(walls)
+    doors[1:-1, 1:-1] = ~walls[1:-1, 1:-1] & ((up & down) | (left & right))
+    return doors
+
+
+def count_components(free: np.ndarray) -> int:
+    free, count = free.copy(), 0
+    while free.any():
+        free &= ~largest_component(free)
+        count += 1
+    return count
+
+
+@pytest.mark.parametrize("n_rooms", [1, 2, 3, 4])
+def test_rooms_are_joined_by_one_door_per_wall(n_rooms: int) -> None:
+    cfg = EnvConfig(n_rooms=(n_rooms, n_rooms), n_obstacles=(0, 0))
+    for walls in MapPool.generate(cfg, n_maps=50, seed=0).walls:
+        doors = doors_of(walls)
+        assert is_connected(~walls), format_map(walls)
+        assert doors.sum() == n_rooms - 1, format_map(walls)
+        assert count_components(~walls & ~doors) == n_rooms, format_map(walls)
+
+
+def test_number_of_rooms_varies_and_stops_when_the_board_is_full() -> None:
+    def counts(**kwargs) -> set[int]:
+        pool = MapPool.generate(EnvConfig(n_obstacles=(0, 0), **kwargs), n_maps=100, seed=0)
+        return {int(doors_of(w).sum()) + 1 for w in pool.walls}
+
+    assert counts(n_rooms=(1, 4)) == {1, 2, 3, 4}
+    assert counts(n_rooms=(9, 9), min_room_size=6) <= {2, 3, 4}
+
+
+def test_obstacles_never_cut_rooms_off() -> None:
+    cfg = EnvConfig(n_rooms=(4, 4), n_obstacles=(10, 10))
+    bare = MapPool.generate(EnvConfig(n_rooms=(4, 4), n_obstacles=(0, 0)), n_maps=50, seed=0)
+    pool = MapPool.generate(cfg, n_maps=50, seed=0)
+    assert all(is_connected(~walls) for walls in pool.walls)
+    assert pool.walls.sum() > bare.walls.sum()

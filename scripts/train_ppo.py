@@ -153,6 +153,14 @@ def main() -> None:
     parser.add_argument("--run-name", required=True)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-boxes", type=int, default=0)
+    parser.add_argument(
+        "--n-rooms",
+        type=int,
+        nargs=2,
+        metavar=("MIN", "MAX"),
+        help="split the maps into rooms joined by doors instead of placing random walls",
+    )
+    parser.add_argument("--prep-steps", type=int, default=EnvConfig().prep_steps)
     parser.add_argument("--num-envs", type=int, default=defaults.num_envs)
     parser.add_argument("--total-env-steps", type=int, default=defaults.total_env_steps)
     parser.add_argument("--num-minibatches", type=int, default=defaults.num_minibatches)
@@ -172,6 +180,11 @@ def main() -> None:
     run_dir = Path("output") / args.run_name
     if (run_dir / "checkpoint.pt").exists() and not args.resume:
         parser.error(f"{run_dir} already has a checkpoint; pass --resume or use another --run-name")
+    env_cfg = EnvConfig(
+        n_boxes=args.n_boxes,
+        n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
+        prep_steps=args.prep_steps,
+    )
     cfg = PPOConfig(
         num_envs=args.num_envs,
         total_env_steps=args.total_env_steps,
@@ -182,7 +195,7 @@ def main() -> None:
     )
     train(
         cfg,
-        EnvConfig(n_boxes=args.n_boxes),
+        env_cfg,
         run_dir,
         seed=args.seed,
         device=args.device,

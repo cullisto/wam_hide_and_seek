@@ -15,7 +15,7 @@ uv run pytest
 - Lint とフォーマット：`uv run ruff check .`、`uv run ruff format .`
 - 環境の速度計測：`uv run python scripts/bench_env.py`（`--help` でオプション一覧）
 - ランダムエージェントの動画：`uv run python scripts/random_rollout.py`（`output/random_rollout.mp4` に保存。`--n-boxes 2` で箱を置く）
-- PPO の学習：`uv run python scripts/train_ppo.py --run-name <名前>`（ログとチェックポイントは `output/<名前>/` に保存。`--resume` で再開。`--n-boxes 2` で箱を置き、箱の使い方も記録する）
+- PPO の学習：`uv run python scripts/train_ppo.py --run-name <名前>`（ログとチェックポイントは `output/<名前>/` に保存。`--resume` で再開。`--n-boxes 2` で箱を置き、箱の使い方も記録する。`--n-rooms 1 4` でマップを出入口のある1〜4部屋に分け、`--prep-steps` で準備の長さを変える）
 - PPO の学習速度の計測：`uv run python scripts/bench_ppo.py`（GPU があれば GPU で測る）
 - Colab での学習：[notebooks/train_colab.ipynb](notebooks/train_colab.ipynb) を Colab で開き、上から順に実行する（結果は Google ドライブに保存され、接続が切れても続きから再開できる）
 - 学習ログの表示：`uv run tensorboard --logdir output`
@@ -25,7 +25,7 @@ uv run pytest
 ## 構成
 
 - `src/wam_hide_and_seek/`：パッケージ本体（環境・エージェント・学習）
-- `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）。`EnvConfig(n_boxes=2)` で、つかんで運べる箱と、隠れる側だけが使える固定が加わる（既定は箱なし）
+- `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）。`EnvConfig(n_boxes=2)` で、つかんで運べる箱と、隠れる側だけが使える固定が加わる（既定は箱なし）。`EnvConfig(n_rooms=(1, 4))` で、ランダムな壁の代わりに、出入口が1マスの部屋に分かれたマップになる
 - `src/wam_hide_and_seek/ppo/`：PPO の自己対戦（方策ネットワーク、データ収集、更新、過去の相手のプール）
 - `src/wam_hide_and_seek/evaluation.py`：学習した方策の読み込み、対戦、勝率などの集計、録画
 - `scripts/`：PPO の学習、評価、速度計測、動画作成のスクリプト

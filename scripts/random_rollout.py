@@ -4,6 +4,7 @@ Usage:
     uv run python scripts/random_rollout.py
     uv run python scripts/random_rollout.py --episodes 5 --view-angle 120 --out output/cone.gif
     uv run python scripts/random_rollout.py --n-boxes 2 --out output/boxes.mp4
+    uv run python scripts/random_rollout.py --n-boxes 6 --n-rooms 1 4 --out output/rooms.mp4
 """
 
 import argparse
@@ -23,6 +24,14 @@ def main() -> None:
     parser.add_argument("--n-seekers", type=int, default=1)
     parser.add_argument("--n-hiders", type=int, default=1)
     parser.add_argument("--n-boxes", type=int, default=0)
+    parser.add_argument(
+        "--n-rooms",
+        type=int,
+        nargs=2,
+        metavar=("MIN", "MAX"),
+        help="split the maps into rooms joined by doors instead of placing random walls",
+    )
+    parser.add_argument("--prep-steps", type=int, default=EnvConfig().prep_steps)
     parser.add_argument("--view-angle", type=float, default=360.0)
     parser.add_argument(
         "--sticky",
@@ -37,6 +46,8 @@ def main() -> None:
         n_hiders=args.n_hiders,
         n_boxes=args.n_boxes,
         view_angle=args.view_angle,
+        n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
+        prep_steps=args.prep_steps,
     )
     env = HideAndSeekParallelEnv(cfg, render_mode="rgb_array")
     rng = np.random.default_rng(args.seed)
