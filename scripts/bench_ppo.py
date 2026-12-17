@@ -1,0 +1,96 @@
+"""Measure how fast PPO self-play trains on this machine.
+
+Usage:
+    uv run python scripts/bench_ppo.py
+    uv run python scripts/bench_ppo.py --num-envs 2048 8192 --envs-per-minibatch 128 --n-boxes 2
+
+Runs a few training iterations without saving anything. The environment always runs on the
+CPU, so its share of the time shows how much a faster GPU could still help.
+"""
+
+import argparse
+import time
+
+import torch
+
+from wam_hide_and_seek.envs import BoxStatsEnv, EnvConfig, MapPool, VecHideAndSeek
+from wam_hide_and_seek.ppo import ActorCritic, PPOConfig, collect_rollout, compute_gae, ppo_update
+
+
+def bench(env_cfg: EnvConfig, pool: MapPool, cfg: PPOConfig, iterations: int, device: str) -> dict:
+    env_class = BoxStatsEnv if env_cfg.n_boxes else VecHideAndSeek
+    env = env_class(env_cfg, cfg.num_envs, map_pool=pool, seed=0)
+    learner, opponent = (
+        ActorCritic(env.grid_shape, env.vector_size, env.n_actions, cfg.hidden_size).to(device)
+        for _ in range(2)
+    )
+    optimizer = torch.optim.Adam(learner.parameters(), lr=cfg.learning_rate)
+
+    env_time = 0.0
+    original = env.step
+
+    def timed_step(actions):
+        nonlocal env_time
+        t0 = time.perf_counter()
+        out = original(actions)
+        env_time += time.perf_counter() - t0
+        return out
+
+    env.step = timed_step
+    rollout_time = update_time = 0.0
+    for i in range(iterations + 1):
+        if i == 1:  # the first iteration is the warm-up
+            env_time = rollout_time = update_time = 0.0
+        t0 = time.perf_counter()
+        rollout = collect_rollout(env, learner, opponent, i % 2 == 0, device)
+        t1 = time.perf_counter()
+        advantages, returns = compute_gae(
+            rollout.rewards * cfg.reward_scale,
+            rollout.values,
+            rollout.dones,
+            torch.zeros_like(rollout.values[-1]),
+            cfg.gamma,
+            cfg.gae_lambda,
+        )
+        ppo_update(learner, optimizer, rollout, advantages, returns, cfg)  # waits for the GPU
+        rollout_time += t1 - t0
+        update_time += time.perf_counter() - t1
+
+    total = rollout_time + update_time
+    return {
+        "env_steps_per_s": iterations * cfg.num_envs * env_cfg.max_steps / total,
+        "env": env_time / total,
+        "acting": (rollout_time - env_time) / total,
+        "update": update_time / total,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--num-envs", type=int, nargs="+", default=[64, 512, 2048])
+    parser.add_argument("--envs-per-minibatch", type=int, default=64)
+    parser.add_argument("--n-boxes", type=int, default=0)
+    parser.add_argument("--iterations", type=int, default=3)
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    args = parser.parse_args()
+    if args.iterations < 1 or args.envs_per_minibatch < 1:
+        parser.error("--iterations and --envs-per-minibatch must be >= 1")
+
+    env_cfg = EnvConfig(n_boxes=args.n_boxes)
+    pool = MapPool.generate(env_cfg, n_maps=300, seed=0)
+    name = torch.cuda.get_device_name() if args.device.startswith("cuda") else args.device
+    print(f"device: {name}, boxes: {env_cfg.n_boxes}")
+    header = ("num_envs", "minibatches", "env-steps/s", "env", "acting", "update", "100M steps")
+    print("{:>9} {:>12} {:>12} {:>6} {:>7} {:>7} {:>11}".format(*header))
+    for n in args.num_envs:
+        cfg = PPOConfig(num_envs=n, num_minibatches=max(1, n // args.envs_per_minibatch))
+        r = bench(env_cfg, pool, cfg, args.iterations, args.device)
+        print(
+            f"{n:>9} {cfg.num_minibatches:>12} {r['env_steps_per_s']:>12,.0f} {r['env']:>6.0%} "
+            f"{r['acting']:>7.0%} {r['update']:>7.0%} {1e8 / r['env_steps_per_s'] / 3600:>9.1f} h",
+            flush=True,
+        )
+
+
+if __name__ == "__main__":
+    main()

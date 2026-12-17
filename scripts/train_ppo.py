@@ -68,6 +68,11 @@ def train(
         ckpt = load_checkpoint(checkpoint_path, device)
         if EnvConfig(**ckpt["env_cfg"]) != env_cfg:
             raise ValueError(f"{run_dir} was trained with other settings: {ckpt['env_cfg']}")
+        # Only the length of the run may change: iterations are counted in batches of num_envs,
+        # and the optimizer state brings its old learning rate with it.
+        old_cfg = PPOConfig(**ckpt["cfg"] | {"total_env_steps": cfg.total_env_steps})
+        if old_cfg != cfg:
+            raise ValueError(f"{run_dir} was trained with other settings: {ckpt['cfg']}")
         start = ckpt["iteration"]
         for role in ROLES:
             policies[role].load_state_dict(ckpt["policies"][role])
@@ -129,12 +134,16 @@ def train(
             if (iteration + 1) % cfg.snapshot_interval == 0:
                 for role in ROLES:
                     pools[role].add(policies[role])
-            writer.add_scalar(
-                "env_steps_per_s", steps_per_iteration / (time.perf_counter() - began), env_steps
-            )
+            speed = steps_per_iteration / (time.perf_counter() - began)
+            writer.add_scalar("env_steps_per_s", speed, env_steps)
             if time.monotonic() - last_save > checkpoint_minutes * 60:
                 save(iteration + 1)
                 last_save = time.monotonic()
+                print(
+                    f"saved at {env_steps / 1e6:.1f}M of {cfg.total_env_steps / 1e6:.1f}M steps, "
+                    f"{speed:,.0f} steps/s",
+                    flush=True,
+                )
         save(max(start, num_iterations))
 
 
@@ -146,6 +155,15 @@ def main() -> None:
     parser.add_argument("--n-boxes", type=int, default=0)
     parser.add_argument("--num-envs", type=int, default=defaults.num_envs)
     parser.add_argument("--total-env-steps", type=int, default=defaults.total_env_steps)
+    parser.add_argument("--num-minibatches", type=int, default=defaults.num_minibatches)
+    parser.add_argument("--learning-rate", type=float, default=defaults.learning_rate)
+    parser.add_argument("--entropy-coef", type=float, default=defaults.entropy_coef)
+    parser.add_argument(
+        "--snapshot-interval",
+        type=int,
+        default=defaults.snapshot_interval,
+        help="iterations between past opponents; use fewer with more environments",
+    )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--checkpoint-minutes", type=float, default=5.0)
     parser.add_argument("--resume", action="store_true", help="continue from the run's checkpoint")
@@ -154,7 +172,14 @@ def main() -> None:
     run_dir = Path("output") / args.run_name
     if (run_dir / "checkpoint.pt").exists() and not args.resume:
         parser.error(f"{run_dir} already has a checkpoint; pass --resume or use another --run-name")
-    cfg = PPOConfig(num_envs=args.num_envs, total_env_steps=args.total_env_steps)
+    cfg = PPOConfig(
+        num_envs=args.num_envs,
+        total_env_steps=args.total_env_steps,
+        num_minibatches=args.num_minibatches,
+        learning_rate=args.learning_rate,
+        entropy_coef=args.entropy_coef,
+        snapshot_interval=args.snapshot_interval,
+    )
     train(
         cfg,
         EnvConfig(n_boxes=args.n_boxes),
