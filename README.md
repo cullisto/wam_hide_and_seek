@@ -15,7 +15,7 @@ uv run pytest
 - Lint とフォーマット：`uv run ruff check .`、`uv run ruff format .`
 - 環境の速度計測：`uv run python scripts/bench_env.py`（`--help` でオプション一覧）
 - ランダムエージェントの動画：`uv run python scripts/random_rollout.py`（`output/random_rollout.mp4` に保存。`--n-boxes 2` で箱を置く）
-- PPO の学習：`uv run python scripts/train_ppo.py --run-name <名前>`（ログとチェックポイントは `output/<名前>/` に保存。`--resume` で再開）
+- PPO の学習：`uv run python scripts/train_ppo.py --run-name <名前>`（ログとチェックポイントは `output/<名前>/` に保存。`--resume` で再開。`--n-boxes 2` で箱を置き、箱の使い方も記録する）
 - 学習ログの表示：`uv run tensorboard --logdir output`
 - 学習した方策の評価：`uv run python scripts/evaluate.py output/<名前>`（ランダムな相手などと総当たりで対戦し、勝率を表示。複数の学習結果も比べられる）
 - 学習の段階ごとの動画：`uv run python scripts/record_policies.py output/<名前>`（過去から最新までの方策の試合を、同じマップで横に並べて `output/<名前>/stages.mp4` に保存）

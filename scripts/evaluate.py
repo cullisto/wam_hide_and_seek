@@ -14,7 +14,7 @@ from pathlib import Path
 
 from torch import nn
 
-from wam_hide_and_seek.envs import MapPool
+from wam_hide_and_seek.envs import BOX_STATS, MapPool
 from wam_hide_and_seek.evaluation import (
     EVAL_MAP_SEED,
     ROLES,
@@ -72,14 +72,32 @@ def main() -> None:
 
     seekers, hiders = list(policies["seeker"]), list(policies["hider"])
     print(f"{args.episodes} episodes per match, {args.n_maps} maps unseen in training")
-    for title, show in (
+    tables = [
         ("Seeker win rate", lambda r: f"{r.seeker_win_rate:.1%}"),
         ("Share of the chase in which the hider is seen", lambda r: f"{r.seen_rate:.1%}"),
         (
             "Seeker return (mean +- standard error)",
             lambda r: f"{r.mean_return:+.1f} +- {r.return_stderr:.1f}",
         ),
-    ):
+    ]
+    if env_cfg.n_boxes:
+        tables += [
+            (
+                "Cells over which hiders / seekers carried boxes, per episode",
+                lambda r: f"{r.box_stats['hider_carry']:.1f} / {r.box_stats['seeker_carry']:.1f}",
+            ),
+            (
+                "Hiders closed off by boxes at the end of the preparation / of the episode",
+                lambda r: f"{r.box_stats['closed_prep']:.1%} / {r.box_stats['closed_end']:.1%}",
+            ),
+            (
+                "Hiders closed off by locked boxes alone, at the same times",
+                lambda r: (
+                    f"{r.box_stats['sheltered_prep']:.1%} / {r.box_stats['sheltered_end']:.1%}"
+                ),
+            ),
+        ]
+    for title, show in tables:
         cells = [[show(results[s, h]) for h in hiders] for s in seekers]
         print_table(title, seekers, hiders, cells)
 
@@ -88,9 +106,11 @@ def main() -> None:
         with args.csv.open("w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             columns = ("seeker_win_rate", "seen_rate", "mean_return", "return_stderr")
-            writer.writerow(["seeker", "hider", "episodes", *columns])
+            box_columns = BOX_STATS if env_cfg.n_boxes else ()
+            writer.writerow(["seeker", "hider", "episodes", *columns, *box_columns])
             for (s, h), r in results.items():
-                writer.writerow([s, h, args.episodes, *(getattr(r, c) for c in columns)])
+                values = [getattr(r, c) for c in columns] + [r.box_stats[c] for c in box_columns]
+                writer.writerow([s, h, args.episodes, *values])
         print(f"\nsaved {args.csv}")
 
 
