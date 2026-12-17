@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import nn
 
-from wam_hide_and_seek.envs import N_ACTIONS, Action, EnvConfig, MapPool
+from wam_hide_and_seek.envs import BOX_STATS, N_ACTIONS, Action, EnvConfig, MapPool
 from wam_hide_and_seek.evaluation import (
     MatchResult,
     RandomPolicy,
@@ -112,7 +112,10 @@ def test_random_policies_play_with_boxes() -> None:
     cfg = EnvConfig(n_boxes=2)
     pool = MapPool.generate(cfg, 5, seed=0)
     policy = RandomPolicy(cfg.n_actions)
-    assert play_match(policy, policy, cfg, pool, episodes=8).seeker_returns.shape == (8,)
+    result = play_match(policy, policy, cfg, pool, episodes=64)
+    assert result.seeker_returns.shape == (64,)
+    assert set(result.box_stats) == set(BOX_STATS) and result.box_stats["hider_carry"] > 0
+    assert play(RandomPolicy(), RandomPolicy()).box_stats == {}
     frames, _ = record_episode(policy, policy, cfg, pool)
     assert len(frames) == cfg.max_steps + 1
 

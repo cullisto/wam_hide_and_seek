@@ -3,8 +3,10 @@
 Usage:
     uv run python scripts/train_ppo.py --run-name e1_seed0 --seed 0
     uv run python scripts/train_ppo.py --run-name e1_seed0 --seed 0 --resume
+    uv run python scripts/train_ppo.py --run-name boxes_seed0 --seed 0 --n-boxes 2
 
-Logs (TensorBoard) and the checkpoint go to output/<run-name>/.
+Logs (TensorBoard) and the checkpoint go to output/<run-name>/. In games with boxes the logs
+also show how boxes are used (``box/...``, see envs/box_stats.py).
 """
 
 import argparse
@@ -16,7 +18,7 @@ import numpy as np
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
-from wam_hide_and_seek.envs import EnvConfig, MapPool, VecHideAndSeek
+from wam_hide_and_seek.envs import BoxStatsEnv, EnvConfig, MapPool, VecHideAndSeek
 from wam_hide_and_seek.ppo import (
     ActorCritic,
     OpponentPool,
@@ -44,7 +46,8 @@ def train(
 ) -> None:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    env = VecHideAndSeek(
+    env_class = BoxStatsEnv if env_cfg.n_boxes else VecHideAndSeek
+    env = env_class(
         env_cfg, cfg.num_envs, map_pool=MapPool.generate(env_cfg, n_maps, seed=seed), seed=seed
     )
 
@@ -63,6 +66,8 @@ def train(
     start = 0
     if resume:
         ckpt = load_checkpoint(checkpoint_path, device)
+        if EnvConfig(**ckpt["env_cfg"]) != env_cfg:
+            raise ValueError(f"{run_dir} was trained with other settings: {ckpt['env_cfg']}")
         start = ckpt["iteration"]
         for role in ROLES:
             policies[role].load_state_dict(ckpt["policies"][role])
@@ -94,10 +99,13 @@ def train(
         for iteration in range(start, num_iterations):
             began = time.perf_counter()
             env_steps = (iteration + 1) * steps_per_iteration
+            box_stats = []
             for role in ROLES:
                 policy = policies[role]
                 opponent = pools[OTHER[role]].sample(policies[OTHER[role]], rng)
                 rollout = collect_rollout(env, policy, opponent, role == "seeker", device)
+                if env_cfg.n_boxes:
+                    box_stats.append({k: v.mean() for k, v in env.episode_stats.items()})
                 # A rollout ends with its episodes, so there is nothing to bootstrap from.
                 last_value = torch.zeros_like(rollout.values[-1])
                 advantages, returns = compute_gae(
@@ -113,6 +121,10 @@ def train(
                 metrics["episode_return"] = rollout.rewards.sum(dim=0).mean().item()
                 for name, value in metrics.items():
                     writer.add_scalar(f"{role}/{name}", value, env_steps)
+            if box_stats:
+                for name in box_stats[0]:
+                    mean = np.mean([stats[name] for stats in box_stats])
+                    writer.add_scalar(f"box/{name}", mean, env_steps)
 
             if (iteration + 1) % cfg.snapshot_interval == 0:
                 for role in ROLES:
@@ -131,6 +143,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--run-name", required=True)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--n-boxes", type=int, default=0)
     parser.add_argument("--num-envs", type=int, default=defaults.num_envs)
     parser.add_argument("--total-env-steps", type=int, default=defaults.total_env_steps)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -144,7 +157,7 @@ def main() -> None:
     cfg = PPOConfig(num_envs=args.num_envs, total_env_steps=args.total_env_steps)
     train(
         cfg,
-        EnvConfig(),
+        EnvConfig(n_boxes=args.n_boxes),
         run_dir,
         seed=args.seed,
         device=args.device,
