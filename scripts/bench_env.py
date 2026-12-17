@@ -10,14 +10,14 @@ import time
 
 import numpy as np
 
-from wam_hide_and_seek.envs import N_ACTIONS, EnvConfig, MapPool, VecHideAndSeek
+from wam_hide_and_seek.envs import EnvConfig, MapPool, VecHideAndSeek
 
 
 def bench(cfg: EnvConfig, pool: MapPool, num_envs: int, steps: int, seed: int) -> dict:
     env = VecHideAndSeek(cfg, num_envs=num_envs, map_pool=pool, seed=seed)
     env.reset()
     rng = np.random.default_rng(seed)
-    actions = rng.integers(0, N_ACTIONS, size=(steps, num_envs, cfg.n_agents))
+    actions = rng.integers(0, cfg.n_actions, size=(steps, num_envs, cfg.n_agents))
 
     env.step(actions[0])  # warm-up
     observe = 0.0
@@ -48,13 +48,22 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=200)
     parser.add_argument("--n-seekers", type=int, default=1)
     parser.add_argument("--n-hiders", type=int, default=1)
+    parser.add_argument("--n-boxes", type=int, default=0)
     parser.add_argument("--view-angle", type=float, default=360.0)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
 
-    cfg = EnvConfig(n_seekers=args.n_seekers, n_hiders=args.n_hiders, view_angle=args.view_angle)
+    cfg = EnvConfig(
+        n_seekers=args.n_seekers,
+        n_hiders=args.n_hiders,
+        n_boxes=args.n_boxes,
+        view_angle=args.view_angle,
+    )
     pool = MapPool.generate(cfg, n_maps=1000, seed=args.seed)
-    print(f"agents: {cfg.n_seekers} vs {cfg.n_hiders}, view_angle={cfg.view_angle}")
+    print(
+        f"agents: {cfg.n_seekers} vs {cfg.n_hiders}, boxes: {cfg.n_boxes}, "
+        f"view_angle={cfg.view_angle}"
+    )
     header = ("num_envs", "ms/step", "env-steps/s", "agent-steps/s", "observe")
     print("{:>9} {:>9} {:>13} {:>14} {:>8}".format(*header))
     for n in args.num_envs:

@@ -14,7 +14,7 @@ uv run pytest
 - Linux（Azure の GPU VM など）では、PyPI 版の torch が CUDA 対応版として入る。Windows では CPU 版になる。
 - Lint とフォーマット：`uv run ruff check .`、`uv run ruff format .`
 - 環境の速度計測：`uv run python scripts/bench_env.py`（`--help` でオプション一覧）
-- ランダムエージェントの動画：`uv run python scripts/random_rollout.py`（`output/random_rollout.mp4` に保存）
+- ランダムエージェントの動画：`uv run python scripts/random_rollout.py`（`output/random_rollout.mp4` に保存。`--n-boxes 2` で箱を置く）
 - PPO の学習：`uv run python scripts/train_ppo.py --run-name <名前>`（ログとチェックポイントは `output/<名前>/` に保存。`--resume` で再開）
 - 学習ログの表示：`uv run tensorboard --logdir output`
 - 学習した方策の評価：`uv run python scripts/evaluate.py output/<名前>`（ランダムな相手などと総当たりで対戦し、勝率を表示。複数の学習結果も比べられる）
@@ -23,7 +23,7 @@ uv run pytest
 ## 構成
 
 - `src/wam_hide_and_seek/`：パッケージ本体（環境・エージェント・学習）
-- `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）
+- `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）。`EnvConfig(n_boxes=2)` で、つかんで運べる箱と、隠れる側だけが使える固定が加わる（既定は箱なし）
 - `src/wam_hide_and_seek/ppo/`：PPO の自己対戦（方策ネットワーク、データ収集、更新、過去の相手のプール）
 - `src/wam_hide_and_seek/evaluation.py`：学習した方策の読み込み、対戦、勝率などの集計、録画
 - `scripts/`：PPO の学習、評価、速度計測、動画作成のスクリプト

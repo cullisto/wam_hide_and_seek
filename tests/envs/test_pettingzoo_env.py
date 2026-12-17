@@ -19,10 +19,14 @@ def pool() -> MapPool:
     return MapPool.generate(EnvConfig(), n_maps=50, seed=0)
 
 
-CONFIGS = [EnvConfig(), EnvConfig(n_seekers=2, n_hiders=2, view_angle=120.0)]
+CONFIGS = [
+    EnvConfig(),
+    EnvConfig(n_seekers=2, n_hiders=2, view_angle=120.0),
+    EnvConfig(n_boxes=2),
+]
 
 
-@pytest.mark.parametrize("cfg", CONFIGS, ids=["1v1", "2v2-cone"])
+@pytest.mark.parametrize("cfg", CONFIGS, ids=["1v1", "2v2-cone", "boxes"])
 def test_parallel_api(cfg: EnvConfig, pool: MapPool) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # the API test reports many problems as warnings

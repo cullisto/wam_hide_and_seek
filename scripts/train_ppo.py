@@ -16,7 +16,7 @@ import numpy as np
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
-from wam_hide_and_seek.envs import N_ACTIONS, EnvConfig, MapPool, VecHideAndSeek
+from wam_hide_and_seek.envs import EnvConfig, MapPool, VecHideAndSeek
 from wam_hide_and_seek.ppo import (
     ActorCritic,
     OpponentPool,
@@ -49,7 +49,9 @@ def train(
     )
 
     policies = {
-        role: ActorCritic(env.grid_shape, env.vector_size, N_ACTIONS, cfg.hidden_size).to(device)
+        role: ActorCritic(env.grid_shape, env.vector_size, env.n_actions, cfg.hidden_size).to(
+            device
+        )
         for role in ROLES
     }
     optimizers = {

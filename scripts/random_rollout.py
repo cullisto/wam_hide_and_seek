@@ -3,6 +3,7 @@
 Usage:
     uv run python scripts/random_rollout.py
     uv run python scripts/random_rollout.py --episodes 5 --view-angle 120 --out output/cone.gif
+    uv run python scripts/random_rollout.py --n-boxes 2 --out output/boxes.mp4
 """
 
 import argparse
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wam_hide_and_seek.envs import N_ACTIONS, EnvConfig, HideAndSeekParallelEnv, save_video
+from wam_hide_and_seek.envs import EnvConfig, HideAndSeekParallelEnv, save_video
 
 
 def main() -> None:
@@ -21,6 +22,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-seekers", type=int, default=1)
     parser.add_argument("--n-hiders", type=int, default=1)
+    parser.add_argument("--n-boxes", type=int, default=0)
     parser.add_argument("--view-angle", type=float, default=360.0)
     parser.add_argument(
         "--sticky",
@@ -30,7 +32,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    cfg = EnvConfig(n_seekers=args.n_seekers, n_hiders=args.n_hiders, view_angle=args.view_angle)
+    cfg = EnvConfig(
+        n_seekers=args.n_seekers,
+        n_hiders=args.n_hiders,
+        n_boxes=args.n_boxes,
+        view_angle=args.view_angle,
+    )
     env = HideAndSeekParallelEnv(cfg, render_mode="rgb_array")
     rng = np.random.default_rng(args.seed)
 
@@ -38,12 +45,12 @@ def main() -> None:
     for episode in range(args.episodes):
         env.reset(seed=args.seed + episode)
         frames.append(env.render())
-        actions = {a: int(rng.integers(N_ACTIONS)) for a in env.agents}
+        actions = {a: int(rng.integers(cfg.n_actions)) for a in env.agents}
         returns = dict.fromkeys(env.possible_agents, 0.0)
         while env.agents:
             for a in env.agents:
                 if rng.random() >= args.sticky:
-                    actions[a] = int(rng.integers(N_ACTIONS))
+                    actions[a] = int(rng.integers(cfg.n_actions))
             _, rewards, _, _, _ = env.step(actions)
             for a, r in rewards.items():
                 returns[a] += r

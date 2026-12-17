@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from .actions import N_ACTIONS, N_BOX_ACTIONS
+
 
 @dataclass(frozen=True)
 class EnvConfig:
@@ -14,12 +16,15 @@ class EnvConfig:
     grid_size: int = 16
     n_seekers: int = 1
     n_hiders: int = 1
+    # Boxes that agents can move and hiders can lock. With 0 the game has neither the box
+    # actions nor the box observations.
+    n_boxes: int = 0
 
     # Episode timing. The seeker cannot move or see during the first ``prep_steps``.
     max_steps: int = 80
     prep_steps: int = 20
 
-    # Vision: Euclidean radius in cells, blocked by walls (and boxes later).
+    # Vision: Euclidean radius in cells, blocked by walls and boxes.
     # ``view_angle`` < 360 restricts vision to a cone around the facing direction.
     view_radius: int = 5
     view_angle: float = 360.0
@@ -37,6 +42,8 @@ class EnvConfig:
             raise ValueError(f"grid_size must be >= 5, got {self.grid_size}")
         if self.n_seekers < 1 or self.n_hiders < 1:
             raise ValueError("n_seekers and n_hiders must be >= 1")
+        if self.n_boxes < 0:
+            raise ValueError(f"n_boxes must be >= 0, got {self.n_boxes}")
         if self.max_steps < 1:
             raise ValueError(f"max_steps must be >= 1, got {self.max_steps}")
         if not 0 <= self.prep_steps < self.max_steps:
@@ -62,6 +69,11 @@ class EnvConfig:
     @property
     def n_agents(self) -> int:
         return self.n_seekers + self.n_hiders
+
+    @property
+    def n_actions(self) -> int:
+        """Number of actions agents choose from (see :class:`~.actions.Action`)."""
+        return N_BOX_ACTIONS if self.n_boxes else N_ACTIONS
 
     @property
     def window_size(self) -> int:
