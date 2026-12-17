@@ -18,12 +18,13 @@ uv run pytest
 - PPO の学習：`uv run python scripts/train_ppo.py --run-name <名前>`（ログとチェックポイントは `output/<名前>/` に保存。`--resume` で再開）
 - 学習ログの表示：`uv run tensorboard --logdir output`
 - 学習した方策の評価：`uv run python scripts/evaluate.py output/<名前>`（ランダムな相手などと総当たりで対戦し、勝率を表示。複数の学習結果も比べられる）
+- 学習の段階ごとの動画：`uv run python scripts/record_policies.py output/<名前>`（過去から最新までの方策の試合を、同じマップで横に並べて `output/<名前>/stages.mp4` に保存）
 
 ## 構成
 
 - `src/wam_hide_and_seek/`：パッケージ本体（環境・エージェント・学習）
 - `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）
 - `src/wam_hide_and_seek/ppo/`：PPO の自己対戦（方策ネットワーク、データ収集、更新、過去の相手のプール）
-- `src/wam_hide_and_seek/evaluation.py`：方策どうしの対戦と、勝率などの集計
+- `src/wam_hide_and_seek/evaluation.py`：学習した方策の読み込み、対戦、勝率などの集計、録画
 - `scripts/`：PPO の学習、評価、速度計測、動画作成のスクリプト
 - `tests/`：テスト

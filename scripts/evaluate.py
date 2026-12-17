@@ -4,45 +4,24 @@ Usage:
     uv run python scripts/evaluate.py output/e1_seed0
     uv run python scripts/evaluate.py output/e1_seed0 output/e1_seed1 --snapshots 3
 
-Every seeker meets every hider. ``random`` acts at random, and ``<run>@1`` is the oldest
-past policy chosen with --snapshots.
+Every seeker meets every hider. ``random`` acts at random, and ``<run>@2.05M`` is the past
+policy (see --snapshots) after 2.05 million environment steps of training.
 """
 
 import argparse
 import csv
 from pathlib import Path
 
-import numpy as np
 from torch import nn
 
-from wam_hide_and_seek.envs import N_ACTIONS, EnvConfig, MapPool, VecHideAndSeek
-from wam_hide_and_seek.evaluation import EVAL_MAP_SEED, RandomPolicy, play_match
-from wam_hide_and_seek.ppo import ActorCritic, load_checkpoint
-
-ROLES = ("seeker", "hider")
-
-
-def load_run(
-    run_dir: Path, snapshots: int, device: str
-) -> tuple[EnvConfig, dict[str, dict[str, nn.Module]]]:
-    """Read a run's environment settings and its policies: ``{role: {name: policy}}``."""
-    ckpt = load_checkpoint(run_dir / "checkpoint.pt", device)
-    env_cfg = EnvConfig(**ckpt["env_cfg"])
-    env = VecHideAndSeek(env_cfg, 1, map_pool=MapPool.generate(env_cfg, 1, seed=0))
-
-    def build(state_dict: dict) -> nn.Module:
-        policy = ActorCritic(env.grid_shape, env.vector_size, N_ACTIONS, ckpt["cfg"]["hidden_size"])
-        policy.load_state_dict(state_dict)
-        return policy.to(device)
-
-    policies = {}
-    for role in ROLES:
-        pool = ckpt["pools"][role]
-        # Evenly spaced from the oldest to the newest.
-        picked = np.unique(np.linspace(0, len(pool) - 1, min(snapshots, len(pool))).astype(int))
-        policies[role] = {f"{run_dir.name}@{k}": build(pool[i]) for k, i in enumerate(picked, 1)}
-        policies[role][run_dir.name] = build(ckpt["policies"][role])
-    return env_cfg, policies
+from wam_hide_and_seek.envs import MapPool
+from wam_hide_and_seek.evaluation import (
+    EVAL_MAP_SEED,
+    ROLES,
+    RandomPolicy,
+    load_run,
+    play_match,
+)
 
 
 def print_table(title: str, rows: list[str], columns: list[str], cells: list[list[str]]) -> None:

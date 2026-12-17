@@ -1,4 +1,6 @@
-"""Tests of the match-up evaluation."""
+"""Tests of loading, matching and recording policies."""
+
+import dataclasses
 
 import numpy as np
 import pytest
@@ -6,7 +8,14 @@ import torch
 from torch import nn
 
 from wam_hide_and_seek.envs import N_ACTIONS, Action, EnvConfig, MapPool
-from wam_hide_and_seek.evaluation import MatchResult, RandomPolicy, play_match
+from wam_hide_and_seek.evaluation import (
+    MatchResult,
+    RandomPolicy,
+    load_run,
+    play_match,
+    record_episode,
+)
+from wam_hide_and_seek.ppo import ActorCritic, PPOConfig, save_checkpoint
 
 
 class Constant(RandomPolicy):
@@ -70,3 +79,45 @@ def test_teams_are_counted_once_per_episode() -> None:
     r = play(RandomPolicy(), RandomPolicy(), n_seekers=2, n_hiders=3)
     assert r.seeker_returns.shape == (32,)
     assert np.abs(r.seeker_returns).max() <= 60
+
+
+def test_load_run_names_policies_by_training_steps(tmp_path) -> None:
+    cfg = PPOConfig(num_envs=100, snapshot_interval=10, pool_size=3, hidden_size=8)
+    env_cfg = EnvConfig(max_steps=50)  # 2 roles * 100 envs * 50 steps = 0.01M per iteration
+
+    def weights(value: float) -> dict[str, torch.Tensor]:
+        policy = ActorCritic((5, 11, 11), 7, N_ACTIONS, 8)
+        return {k: torch.full_like(v, value) for k, v in policy.state_dict().items()}
+
+    # After 57 iterations the pool holds the snapshots of iterations 30, 40 and 50.
+    save_checkpoint(
+        tmp_path / "run" / "checkpoint.pt",
+        {
+            "iteration": 57,
+            "policies": {role: weights(57) for role in ("seeker", "hider")},
+            "pools": {role: [weights(i) for i in (30, 40, 50)] for role in ("seeker", "hider")},
+            "cfg": dataclasses.asdict(cfg),
+            "env_cfg": dataclasses.asdict(env_cfg),
+        },
+    )
+    loaded_cfg, policies = load_run(tmp_path / "run", snapshots=2)
+    assert loaded_cfg == env_cfg
+    for role in ("seeker", "hider"):
+        values = {name: p.value_head.bias.item() for name, p in policies[role].items()}
+        assert values == {"run@0.30M": 30, "run@0.50M": 50, "run": 57}
+    assert list(load_run(tmp_path / "run")[1]["seeker"]) == ["run"]
+
+
+def test_record_episode() -> None:
+    cfg = EnvConfig(n_seekers=1, n_hiders=2, max_steps=12, prep_steps=4)
+    pool = MapPool.generate(cfg, 5, seed=0)
+    frames, ret = record_episode(RandomPolicy(), RandomPolicy(), cfg, pool, seed=3)
+    again, ret_again = record_episode(RandomPolicy(), RandomPolicy(), cfg, pool, seed=3)
+    assert len(frames) == cfg.max_steps + 1
+    assert ret == ret_again and np.array_equal(frames, again)
+    assert abs(ret) <= cfg.max_steps - cfg.prep_steps
+    # Other policies start from the same map and positions with the same seed.
+    stay = Constant(Action.STAY)
+    still, _ = record_episode(stay, stay, cfg, pool, seed=3)
+    assert np.array_equal(still[0], frames[0])
+    assert not np.array_equal(still[-1], frames[-1])
