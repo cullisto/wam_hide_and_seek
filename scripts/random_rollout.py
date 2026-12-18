@@ -32,6 +32,7 @@ def main() -> None:
         help="split the maps into rooms joined by doors instead of placing random walls",
     )
     parser.add_argument("--prep-steps", type=int, default=EnvConfig().prep_steps)
+    parser.add_argument("--view-radius", type=int, default=EnvConfig().view_radius)
     parser.add_argument("--view-angle", type=float, default=360.0)
     parser.add_argument(
         "--sticky",
@@ -48,6 +49,7 @@ def main() -> None:
         view_angle=args.view_angle,
         n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
         prep_steps=args.prep_steps,
+        view_radius=args.view_radius,
     )
     env = HideAndSeekParallelEnv(cfg, render_mode="rgb_array")
     rng = np.random.default_rng(args.seed)

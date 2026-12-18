@@ -161,11 +161,19 @@ def main() -> None:
         help="split the maps into rooms joined by doors instead of placing random walls",
     )
     parser.add_argument("--prep-steps", type=int, default=EnvConfig().prep_steps)
+    parser.add_argument("--view-radius", type=int, default=EnvConfig().view_radius)
+    parser.add_argument(
+        "--view-angle",
+        type=float,
+        default=EnvConfig().view_angle,
+        help="degrees seen around the facing direction (360: all around)",
+    )
     parser.add_argument("--num-envs", type=int, default=defaults.num_envs)
     parser.add_argument("--total-env-steps", type=int, default=defaults.total_env_steps)
     parser.add_argument("--num-minibatches", type=int, default=defaults.num_minibatches)
     parser.add_argument("--learning-rate", type=float, default=defaults.learning_rate)
     parser.add_argument("--entropy-coef", type=float, default=defaults.entropy_coef)
+    parser.add_argument("--gamma", type=float, default=defaults.gamma, help="discount factor")
     parser.add_argument(
         "--snapshot-interval",
         type=int,
@@ -184,6 +192,8 @@ def main() -> None:
         n_boxes=args.n_boxes,
         n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
         prep_steps=args.prep_steps,
+        view_radius=args.view_radius,
+        view_angle=args.view_angle,
     )
     cfg = PPOConfig(
         num_envs=args.num_envs,
@@ -191,6 +201,7 @@ def main() -> None:
         num_minibatches=args.num_minibatches,
         learning_rate=args.learning_rate,
         entropy_coef=args.entropy_coef,
+        gamma=args.gamma,
         snapshot_interval=args.snapshot_interval,
     )
     train(

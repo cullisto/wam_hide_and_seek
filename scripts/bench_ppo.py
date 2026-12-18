@@ -78,6 +78,13 @@ def main() -> None:
         help="split the maps into rooms joined by doors instead of placing random walls",
     )
     parser.add_argument("--prep-steps", type=int, default=EnvConfig().prep_steps)
+    parser.add_argument("--view-radius", type=int, default=EnvConfig().view_radius)
+    parser.add_argument(
+        "--view-angle",
+        type=float,
+        default=EnvConfig().view_angle,
+        help="degrees seen around the facing direction (360: all around)",
+    )
     parser.add_argument("--iterations", type=int, default=3)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -88,6 +95,8 @@ def main() -> None:
         n_boxes=args.n_boxes,
         n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
         prep_steps=args.prep_steps,
+        view_radius=args.view_radius,
+        view_angle=args.view_angle,
     )
     pool = MapPool.generate(env_cfg, n_maps=300, seed=0)
     name = torch.cuda.get_device_name() if args.device.startswith("cuda") else args.device
