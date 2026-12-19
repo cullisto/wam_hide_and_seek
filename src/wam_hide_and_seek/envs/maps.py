@@ -111,7 +111,7 @@ def generate_map(cfg: EnvConfig, rng: np.random.Generator) -> np.ndarray:
     """Generate one map whose free cells are connected and cover enough of the board."""
     make_walls = _random_walls if cfg.n_rooms is None else _room_walls
     interior = (cfg.grid_size - 2) ** 2
-    min_free = max(cfg.n_agents + cfg.n_boxes, int(np.ceil(cfg.min_free_ratio * interior)))
+    min_free = max(cfg.n_agents + cfg.n_box_cells, int(np.ceil(cfg.min_free_ratio * interior)))
     for _ in range(cfg.map_max_retries):
         free = largest_component(~make_walls(cfg, rng))
         if int(free.sum()) >= min_free:

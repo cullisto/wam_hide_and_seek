@@ -16,9 +16,16 @@ class EnvConfig:
     grid_size: int = 16
     n_seekers: int = 1
     n_hiders: int = 1
+    # With a number, the agents of a team start at most this many steps (walking around walls)
+    # from the first one of the team. With None every agent starts anywhere.
+    team_start_distance: int | None = None
     # Boxes that agents can move and hiders can lock. With 0 the game has neither the box
     # actions nor the box observations.
     n_boxes: int = 0
+    # How many of the boxes are ``long_box_length`` cells long and one cell wide. Each lies
+    # along a row or a column, drawn at random for every episode, and never turns.
+    n_long_boxes: int = 0
+    long_box_length: int = 3
 
     # Episode timing. The seeker cannot move or see during the first ``prep_steps``.
     max_steps: int = 80
@@ -46,8 +53,19 @@ class EnvConfig:
             raise ValueError(f"grid_size must be >= 5, got {self.grid_size}")
         if self.n_seekers < 1 or self.n_hiders < 1:
             raise ValueError("n_seekers and n_hiders must be >= 1")
+        if self.team_start_distance is not None and self.team_start_distance < 1:
+            raise ValueError(f"team_start_distance must be >= 1, got {self.team_start_distance}")
         if self.n_boxes < 0:
             raise ValueError(f"n_boxes must be >= 0, got {self.n_boxes}")
+        if not 0 <= self.n_long_boxes <= self.n_boxes:
+            raise ValueError(
+                f"n_long_boxes must be in [0, n_boxes], got {self.n_long_boxes} "
+                f"with n_boxes={self.n_boxes}"
+            )
+        if not 2 <= self.long_box_length <= self.grid_size - 2:
+            raise ValueError(
+                f"long_box_length must be in [2, grid_size - 2], got {self.long_box_length}"
+            )
         if self.max_steps < 1:
             raise ValueError(f"max_steps must be >= 1, got {self.max_steps}")
         if not 0 <= self.prep_steps < self.max_steps:
@@ -77,6 +95,11 @@ class EnvConfig:
     @property
     def n_agents(self) -> int:
         return self.n_seekers + self.n_hiders
+
+    @property
+    def n_box_cells(self) -> int:
+        """Number of cells all boxes cover together."""
+        return self.n_boxes + self.n_long_boxes * (self.long_box_length - 1)
 
     @property
     def n_actions(self) -> int:

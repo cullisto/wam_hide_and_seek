@@ -69,7 +69,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--num-envs", type=int, nargs="+", default=[64, 512, 2048])
     parser.add_argument("--envs-per-minibatch", type=int, default=64)
+    parser.add_argument("--n-seekers", type=int, default=EnvConfig().n_seekers)
+    parser.add_argument("--n-hiders", type=int, default=EnvConfig().n_hiders)
+    parser.add_argument(
+        "--team-start-distance",
+        type=int,
+        help="start teammates at most this many steps apart instead of anywhere",
+    )
     parser.add_argument("--n-boxes", type=int, default=0)
+    parser.add_argument(
+        "--n-long-boxes", type=int, default=0, help="how many of the boxes are long"
+    )
+    parser.add_argument("--long-box-length", type=int, default=EnvConfig().long_box_length)
     parser.add_argument(
         "--n-rooms",
         type=int,
@@ -92,7 +103,12 @@ def main() -> None:
         parser.error("--iterations and --envs-per-minibatch must be >= 1")
 
     env_cfg = EnvConfig(
+        n_seekers=args.n_seekers,
+        n_hiders=args.n_hiders,
+        team_start_distance=args.team_start_distance,
         n_boxes=args.n_boxes,
+        n_long_boxes=args.n_long_boxes,
+        long_box_length=args.long_box_length,
         n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
         prep_steps=args.prep_steps,
         view_radius=args.view_radius,
@@ -100,7 +116,7 @@ def main() -> None:
     )
     pool = MapPool.generate(env_cfg, n_maps=300, seed=0)
     name = torch.cuda.get_device_name() if args.device.startswith("cuda") else args.device
-    print(f"device: {name}, boxes: {env_cfg.n_boxes}")
+    print(f"device: {name}, boxes: {env_cfg.n_boxes} ({env_cfg.n_long_boxes} long)")
     header = ("num_envs", "minibatches", "env-steps/s", "env", "acting", "update", "100M steps")
     print("{:>9} {:>12} {:>12} {:>6} {:>7} {:>7} {:>11}".format(*header))
     for n in args.num_envs:

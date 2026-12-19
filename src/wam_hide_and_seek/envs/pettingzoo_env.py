@@ -140,9 +140,9 @@ class HideAndSeekParallelEnv(ParallelEnv):
         for channel, team in ((1, self._env.is_seeker), (2, ~self._env.is_seeker)):
             state[channel, pos[team, 0], pos[team, 1]] = 1
         if self.cfg.n_boxes:
-            y, x = self._info["box_pos"][0].T
+            y, x = self._env.box_cells(self._info["box_pos"], self._info["box_shape"])[0].T
             state[3, y, x] = 1
-            state[4, y, x] = self._info["box_locked"][0]
+            state[4, y, x] = self._info["box_locked"][0][self._env.cell_box]
         return state
 
     def render(self) -> np.ndarray:
@@ -158,6 +158,7 @@ class HideAndSeekParallelEnv(ParallelEnv):
             self._env.is_seeker,
             self._visible,
             box_pos=self._info["box_pos"][0],
+            box_shape=self._info["box_shape"][0],
             box_locked=self._info["box_locked"][0],
             held=self._info["held"][0],
         )

@@ -72,15 +72,19 @@ def _blend(base: np.ndarray, color: np.ndarray, alpha: np.ndarray | float) -> np
     return base * (1 - alpha) + color * alpha
 
 
-def _box_tile(cell: int, locked: bool, frame: np.ndarray | None) -> np.ndarray:
-    """Picture ``(cell, cell, 3)`` of a box; ``frame`` is the colour of a thick border."""
-    c = (np.arange(cell) + 0.5) / cell - 0.5
-    y, x = np.abs(c)[:, None], np.abs(c)[None, :]
-    edge = np.maximum(y, x)[..., None]
+def _box_tile(
+    cell: int, shape: tuple[int, int], locked: bool, frame: np.ndarray | None
+) -> np.ndarray:
+    """Picture of a box of ``shape`` cells; ``frame`` is the colour of a thick border."""
+    h, w = shape
+    # Distance from the middle of the box, in cells.
+    y = np.abs((np.arange(h * cell) + 0.5) / cell - h / 2)[:, None]
+    x = np.abs((np.arange(w * cell) + 0.5) / cell - w / 2)[None, :]
+    edge = np.maximum(y - (h - 1) / 2, x - (w - 1) / 2)[..., None]  # 0.5 on the border
     tile = np.where(edge > 0.44, WALL, BOX)
     if locked:
-        cross = (np.abs(y - x) < 0.09)[..., None] & (edge < 0.36)
-        tile = np.where(cross, WALL, tile)
+        cross = (np.abs(y - x) < 0.09) & (np.maximum(y, x) < 0.36)
+        tile = np.where(cross[..., None], WALL, tile)
     if frame is not None:
         tile = np.where(edge > 0.33, frame, tile)
     return tile
@@ -96,6 +100,7 @@ def render_frame(
     box_pos: np.ndarray | None = None,
     box_locked: np.ndarray | None = None,
     held: np.ndarray | None = None,
+    box_shape: np.ndarray | None = None,
 ) -> np.ndarray:
     """Draw the board.
 
@@ -107,9 +112,10 @@ def render_frame(
         visible: ``(A, S, S)`` cells each agent sees in its window (``obs["grid"]``
             channel ``visible``).
         cell: pixels per cell.
-        box_pos: ``(K, 2)`` int positions of the boxes; None draws no boxes.
+        box_pos: ``(K, 2)`` int top left cells of the boxes; None draws no boxes.
         box_locked: ``(K,)`` bool.
         held: ``(A,)`` int, index of the box each agent holds, -1 for none.
+        box_shape: ``(K, 2)`` int heights and widths in cells; None if all are one cell.
 
     Returns:
         ``(H * cell, W * cell, 3)`` uint8 RGB image.
@@ -134,8 +140,9 @@ def render_frame(
     if box_pos is not None:
         holder = {int(k): SEEKER if is_seeker[i] else HIDER for i, k in enumerate(held) if k >= 0}
         for k, (y, x) in enumerate(box_pos):
-            tile = _box_tile(cell, bool(box_locked[k]), holder.get(k))
-            img[y * cell : (y + 1) * cell, x * cell : (x + 1) * cell] = tile
+            h, w = (1, 1) if box_shape is None else box_shape[k]
+            tile = _box_tile(cell, (h, w), bool(box_locked[k]), holder.get(k))
+            img[y * cell : (y + h) * cell, x * cell : (x + w) * cell] = tile
 
     blind = ~visible.astype(bool).any(axis=(1, 2))
     for i, (y, x) in enumerate(pos):

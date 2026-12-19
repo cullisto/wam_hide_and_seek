@@ -90,10 +90,11 @@ class BoxStatsEnv(VecHideAndSeek):
         self, walls: np.ndarray, info: dict, envs: np.ndarray, only_locked: bool
     ) -> np.ndarray:
         """Share of hiders that no seeker can reach in the environments ``envs``."""
-        pos, box_pos = info["pos"][envs], info["box_pos"][envs]
+        pos = info["pos"][envs]
+        cells = self.box_cells(info["box_pos"][envs], info["box_shape"][envs])
         free = ~walls
-        b, k = np.nonzero(info["box_locked"][envs] | (not only_locked))
-        free[b, box_pos[b, k, 0], box_pos[b, k, 1]] = False
+        b, c = np.nonzero(info["box_locked"][envs][:, self.cell_box] | (not only_locked))
+        free[b, cells[b, c, 0], cells[b, c, 1]] = False
         rows = np.arange(len(pos))[:, None]
         start = np.zeros_like(free)
         start[rows, pos[:, self.is_seeker, 0], pos[:, self.is_seeker, 1]] = True

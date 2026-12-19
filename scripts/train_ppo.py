@@ -152,7 +152,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--run-name", required=True)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--n-seekers", type=int, default=EnvConfig().n_seekers)
+    parser.add_argument("--n-hiders", type=int, default=EnvConfig().n_hiders)
+    parser.add_argument(
+        "--team-start-distance",
+        type=int,
+        help="start teammates at most this many steps apart instead of anywhere",
+    )
     parser.add_argument("--n-boxes", type=int, default=0)
+    parser.add_argument(
+        "--n-long-boxes", type=int, default=0, help="how many of the boxes are long"
+    )
+    parser.add_argument("--long-box-length", type=int, default=EnvConfig().long_box_length)
     parser.add_argument(
         "--n-rooms",
         type=int,
@@ -189,7 +200,12 @@ def main() -> None:
     if (run_dir / "checkpoint.pt").exists() and not args.resume:
         parser.error(f"{run_dir} already has a checkpoint; pass --resume or use another --run-name")
     env_cfg = EnvConfig(
+        n_seekers=args.n_seekers,
+        n_hiders=args.n_hiders,
+        team_start_distance=args.team_start_distance,
         n_boxes=args.n_boxes,
+        n_long_boxes=args.n_long_boxes,
+        long_box_length=args.long_box_length,
         n_rooms=tuple(args.n_rooms) if args.n_rooms else None,
         prep_steps=args.prep_steps,
         view_radius=args.view_radius,
