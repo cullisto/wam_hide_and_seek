@@ -4,9 +4,12 @@ Usage:
     uv run python scripts/train_ppo.py --run-name e1_seed0 --seed 0
     uv run python scripts/train_ppo.py --run-name e1_seed0 --seed 0 --resume
     uv run python scripts/train_ppo.py --run-name boxes_seed0 --seed 0 --n-boxes 2
+    uv run python scripts/train_ppo.py --run-name critic_seed0 --seed 0 --central-critic
 
 Logs (TensorBoard) and the checkpoint go to output/<run-name>/. In games with boxes the logs
-also show how boxes are used (``box/...``, see envs/box_stats.py).
+also show how boxes are used (``box/...``, see envs/box_stats.py). With --central-critic
+``explained_variance`` tells how well the critic predicts the returns, and
+``local_explained_variance`` the same for the value head of the policy.
 """
 
 import argparse
@@ -21,10 +24,15 @@ from torch.utils.tensorboard import SummaryWriter
 from wam_hide_and_seek.envs import BoxStatsEnv, EnvConfig, MapPool, VecHideAndSeek
 from wam_hide_and_seek.ppo import (
     ActorCritic,
+    CentralCritic,
     OpponentPool,
     PPOConfig,
     collect_rollout,
     compute_gae,
+    critic_update,
+    critic_values,
+    critic_vector,
+    explained_variance,
     load_checkpoint,
     ppo_update,
     save_checkpoint,
@@ -61,6 +69,18 @@ def train(
         role: torch.optim.Adam(policies[role].parameters(), lr=cfg.learning_rate) for role in ROLES
     }
     pools = {role: OpponentPool(cfg.pool_size, cfg.latest_prob) for role in ROLES}
+    critics, critic_optimizers = {}, {}
+    if cfg.central_critic:
+        vector_size = critic_vector(env, env.reset()[1]).shape[1]
+        team_size = {"seeker": env_cfg.n_seekers, "hider": env_cfg.n_hiders}
+        for role in ROLES:
+            state_size = team_size[role] * cfg.hidden_size
+            critics[role] = CentralCritic(
+                env.board_shape, vector_size, state_size, cfg.hidden_size
+            ).to(device)
+            critic_optimizers[role] = torch.optim.Adam(
+                critics[role].parameters(), lr=cfg.learning_rate
+            )
 
     checkpoint_path = run_dir / "checkpoint.pt"
     start = 0
@@ -78,6 +98,9 @@ def train(
             policies[role].load_state_dict(ckpt["policies"][role])
             optimizers[role].load_state_dict(ckpt["optimizers"][role])
             pools[role].snapshots = ckpt["pools"][role]
+            if cfg.central_critic:
+                critics[role].load_state_dict(ckpt["critics"][role])
+                critic_optimizers[role].load_state_dict(ckpt["critic_optimizers"][role])
         # Random streams are not restored: start new ones instead of replaying old maps.
         rng = np.random.default_rng([seed, start])
         torch.manual_seed(seed + start)
@@ -93,6 +116,11 @@ def train(
             "cfg": dataclasses.asdict(cfg),
             "env_cfg": dataclasses.asdict(env_cfg),
         }
+        if cfg.central_critic:
+            state["critics"] = {role: critics[role].state_dict() for role in ROLES}
+            state["critic_optimizers"] = {
+                role: critic_optimizers[role].state_dict() for role in ROLES
+            }
         save_checkpoint(checkpoint_path, state)
 
     # Each iteration plays one batch of episodes per role.
@@ -108,20 +136,36 @@ def train(
             for role in ROLES:
                 policy = policies[role]
                 opponent = pools[OTHER[role]].sample(policies[OTHER[role]], rng)
-                rollout = collect_rollout(env, policy, opponent, role == "seeker", device)
+                rollout = collect_rollout(
+                    env, policy, opponent, role == "seeker", device, cfg.central_critic
+                )
                 if env_cfg.n_boxes:
                     box_stats.append({k: v.mean() for k, v in env.episode_stats.items()})
+                values = rollout.values
+                if cfg.central_critic:
+                    num_agents = rollout.values.shape[1]
+                    values = critic_values(critics[role], rollout.critic_obs, num_agents)
+                rewards = rollout.rewards * cfg.reward_scale
                 # A rollout ends with its episodes, so there is nothing to bootstrap from.
-                last_value = torch.zeros_like(rollout.values[-1])
+                last_value = torch.zeros_like(values[-1])
                 advantages, returns = compute_gae(
-                    rollout.rewards * cfg.reward_scale,
-                    rollout.values,
-                    rollout.dones,
-                    last_value,
-                    cfg.gamma,
-                    cfg.gae_lambda,
+                    rewards, values, rollout.dones, last_value, cfg.gamma, cfg.gae_lambda
                 )
+                # The value head of the policy is trained in any case: it shapes the features
+                # the policy shares with it, which the critic should not change.
                 metrics = ppo_update(policy, optimizers[role], rollout, advantages, returns, cfg)
+                if cfg.central_critic:
+                    metrics |= critic_update(
+                        critics[role], critic_optimizers[role], rollout.critic_obs, returns, cfg
+                    )
+                    # With lambda = 1 the values cancel out: the discounted sums of rewards.
+                    _, true_returns = compute_gae(
+                        rewards, values, rollout.dones, last_value, cfg.gamma, 1.0
+                    )
+                    metrics["explained_variance"] = explained_variance(values, true_returns)
+                    metrics["local_explained_variance"] = explained_variance(
+                        rollout.values, true_returns
+                    )
                 # Unscaled, so runs with different reward scales stay comparable.
                 metrics["episode_return"] = rollout.rewards.sum(dim=0).mean().item()
                 for name, value in metrics.items():
@@ -191,6 +235,11 @@ def main() -> None:
         default=defaults.snapshot_interval,
         help="iterations between past opponents; use fewer with more environments",
     )
+    parser.add_argument(
+        "--central-critic",
+        action="store_true",
+        help="estimate advantages with a value network that sees the whole board",
+    )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--checkpoint-minutes", type=float, default=5.0)
     parser.add_argument("--resume", action="store_true", help="continue from the run's checkpoint")
@@ -219,6 +268,7 @@ def main() -> None:
         entropy_coef=args.entropy_coef,
         gamma=args.gamma,
         snapshot_interval=args.snapshot_interval,
+        central_critic=args.central_critic,
     )
     train(
         cfg,

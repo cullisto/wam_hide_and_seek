@@ -75,6 +75,21 @@ VECTOR_FEATURES = (
 )
 BOX_VECTOR_FEATURES = ("holding",)  # in games with boxes: the agent holds a box
 
+# Channels of VecHideAndSeek.board(), each a 0/1 map of the whole board.
+BOARD_CHANNELS = (
+    "wall",
+    "seeker_up",  # seekers facing up, and so on in the order of Direction
+    "seeker_right",
+    "seeker_down",
+    "seeker_left",
+    "hider_up",
+    "hider_right",
+    "hider_down",
+    "hider_left",
+)
+BOX_BOARD_CHANNELS = ("box", "locked_box", "box_held_by_seeker", "box_held_by_hider")
+LONG_BOX_BOARD_CHANNELS = ("long_box",)
+
 DEFAULT_POOL_SIZE = 1000
 
 
@@ -168,6 +183,38 @@ class VecHideAndSeek:
     @property
     def n_actions(self) -> int:
         return self.cfg.n_actions
+
+    @property
+    def board_shape(self) -> tuple[int, int, int]:
+        """Per-environment shape of :meth:`board`: ``(C, H, W)``."""
+        n = self.cfg.grid_size
+        channels = len(BOARD_CHANNELS) + len(BOX_BOARD_CHANNELS) * (self.cfg.n_boxes > 0)
+        return (channels + len(LONG_BOX_BOARD_CHANNELS) * (self.cfg.n_long_boxes > 0), n, n)
+
+    def board(self) -> np.ndarray:
+        """Everything on the board of the current state, ``(B, C, H, W)`` uint8.
+
+        This is privileged: agents only get the part they see (``obs``). The channels are
+        ``BOARD_CHANNELS``, followed by ``BOX_BOARD_CHANNELS`` in games with boxes and
+        ``LONG_BOX_BOARD_CHANNELS`` in games with long boxes.
+        """
+        s = self._require_state()
+        board = np.zeros((self.num_envs, *self.board_shape), dtype=np.uint8)
+        b = np.arange(self.num_envs)[:, None]
+        board[:, 0] = s.walls
+        channel = np.where(self.is_seeker, 1, 5) + s.facing
+        board[b, channel, s.pos[..., 0], s.pos[..., 1]] = 1
+        if self.cfg.n_boxes:
+            cells = self.box_cells(s.box_pos, s.box_shape)
+            y, x = cells[..., 0], cells[..., 1]  # (B, C)
+            board[b, 9, y, x] = 1
+            board[b, 10, y, x] = s.box_locked[:, self.cell_box]
+            holds = s.held[:, :, None] == self.cell_box  # (B, A, C)
+            board[b, 11, y, x] = holds[:, self.is_seeker].any(axis=1)
+            board[b, 12, y, x] = holds[:, ~self.is_seeker].any(axis=1)
+            if self.cfg.n_long_boxes:
+                board[b, 13, y, x] = self.cell_box < self.cfg.n_long_boxes
+        return board
 
     def box_cells(self, box_pos: np.ndarray, box_shape: np.ndarray) -> np.ndarray:
         """Cells ``(..., C, 2)`` covered by boxes at ``box_pos`` with ``box_shape``.
