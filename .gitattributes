@@ -1,0 +1,2 @@
+# Bash はCRLFのスクリプトを実行できない（Windows でも LF で取り出す）
+*.sh text eol=lf
