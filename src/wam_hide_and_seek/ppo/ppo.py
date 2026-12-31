@@ -5,7 +5,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from .config import PPOConfig
-from .rollout import Rollout
+from .rollout import CriticObs, Rollout
 
 
 def compute_gae(
@@ -41,6 +41,51 @@ def compute_gae(
         advantages[t] = gae
     returns = advantages + values
     return advantages, returns
+
+
+def explained_variance(values: torch.Tensor, returns: torch.Tensor) -> float:
+    """Share of the variance of ``returns`` that ``values`` predict: 1 is perfect.
+
+    0 is no better than a constant. NaN if all returns are the same.
+    """
+    return (1 - (returns - values).var() / returns.var()).item()
+
+
+@torch.no_grad()
+def critic_values(critic: nn.Module, obs: CriticObs, num_agents: int) -> torch.Tensor:
+    """Values ``(T, N)`` of a rollout with ``N = num_agents``, the same for all teammates."""
+    T, B = obs.board.shape[:2]
+    inputs = [x.flatten(0, 1).split(8192) for x in (obs.board, obs.vector, obs.state)]
+    values = torch.cat([critic(*batch) for batch in zip(*inputs, strict=True)])
+    return values.reshape(T, B).repeat_interleave(num_agents // B, dim=1)
+
+
+def critic_update(
+    critic: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    obs: CriticObs,
+    returns: torch.Tensor,
+    cfg: PPOConfig,
+) -> dict[str, float]:
+    """Fit a :class:`~.network.CentralCritic` to the ``(T, N)`` returns of one rollout.
+
+    The critic is not recurrent, so minibatches mix steps of all environments and times.
+    """
+    T, B = obs.board.shape[:2]
+    board, vector, state = (x.flatten(0, 1) for x in (obs.board, obs.vector, obs.state))
+    target = returns.reshape(T, B, -1).mean(dim=-1).flatten()  # teammates share their returns
+
+    losses = []
+    for _ in range(cfg.critic_epochs):
+        perm = torch.randperm(T * B, device=returns.device)
+        for idx in perm.chunk(cfg.critic_minibatches):
+            loss = F.mse_loss(critic(board[idx], vector[idx], state[idx]), target[idx])
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(critic.parameters(), max_norm=cfg.max_grad_norm)
+            optimizer.step()
+            losses.append(loss.detach())
+    return {"central_value_loss": torch.stack(losses).mean().item()}
 
 
 def ppo_update(

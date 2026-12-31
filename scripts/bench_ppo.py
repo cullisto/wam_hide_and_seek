@@ -14,7 +14,17 @@ import time
 import torch
 
 from wam_hide_and_seek.envs import BoxStatsEnv, EnvConfig, MapPool, VecHideAndSeek
-from wam_hide_and_seek.ppo import ActorCritic, PPOConfig, collect_rollout, compute_gae, ppo_update
+from wam_hide_and_seek.ppo import (
+    ActorCritic,
+    CentralCritic,
+    PPOConfig,
+    collect_rollout,
+    compute_gae,
+    critic_update,
+    critic_values,
+    critic_vector,
+    ppo_update,
+)
 
 
 def bench(env_cfg: EnvConfig, pool: MapPool, cfg: PPOConfig, iterations: int, device: str) -> dict:
@@ -25,6 +35,14 @@ def bench(env_cfg: EnvConfig, pool: MapPool, cfg: PPOConfig, iterations: int, de
         for _ in range(2)
     )
     optimizer = torch.optim.Adam(learner.parameters(), lr=cfg.learning_rate)
+    critics = {}
+    if cfg.central_critic:
+        vector_size = critic_vector(env, env.reset()[1]).shape[1]
+        for is_seeker, team_size in ((True, env_cfg.n_seekers), (False, env_cfg.n_hiders)):
+            critic = CentralCritic(
+                env.board_shape, vector_size, team_size * cfg.hidden_size, cfg.hidden_size
+            ).to(device)
+            critics[is_seeker] = critic, torch.optim.Adam(critic.parameters(), cfg.learning_rate)
 
     env_time = 0.0
     original = env.step
@@ -42,21 +60,33 @@ def bench(env_cfg: EnvConfig, pool: MapPool, cfg: PPOConfig, iterations: int, de
         if i == 1:  # the first iteration is the warm-up
             env_time = rollout_time = update_time = 0.0
         t0 = time.perf_counter()
-        rollout = collect_rollout(env, learner, opponent, i % 2 == 0, device)
+        is_seeker = i % 2 == 0
+        rollout = collect_rollout(
+            env, learner, opponent, is_seeker, device, record_critic_obs=cfg.central_critic
+        )
         t1 = time.perf_counter()
+        values = rollout.values
+        if cfg.central_critic:
+            critic, critic_optimizer = critics[is_seeker]
+            values = critic_values(critic, rollout.critic_obs, values.shape[1])
         advantages, returns = compute_gae(
             rollout.rewards * cfg.reward_scale,
-            rollout.values,
+            values,
             rollout.dones,
             torch.zeros_like(rollout.values[-1]),
             cfg.gamma,
             cfg.gae_lambda,
         )
         ppo_update(learner, optimizer, rollout, advantages, returns, cfg)  # waits for the GPU
+        if cfg.central_critic:
+            critic_update(critic, critic_optimizer, rollout.critic_obs, returns, cfg)
         rollout_time += t1 - t0
         update_time += time.perf_counter() - t1
 
     total = rollout_time + update_time
+    if device.startswith("cuda"):
+        print(f"  peak GPU memory: {torch.cuda.max_memory_allocated() / 1e9:.1f} GB")
+        torch.cuda.reset_peak_memory_stats()
     return {
         "env_steps_per_s": iterations * cfg.num_envs * env_cfg.max_steps / total,
         "env": env_time / total,
@@ -96,6 +126,11 @@ def main() -> None:
         default=EnvConfig().view_angle,
         help="degrees seen around the facing direction (360: all around)",
     )
+    parser.add_argument(
+        "--central-critic",
+        action="store_true",
+        help="estimate advantages with a value network that sees the whole board",
+    )
     parser.add_argument("--iterations", type=int, default=3)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
@@ -120,7 +155,11 @@ def main() -> None:
     header = ("num_envs", "minibatches", "env-steps/s", "env", "acting", "update", "100M steps")
     print("{:>9} {:>12} {:>12} {:>6} {:>7} {:>7} {:>11}".format(*header))
     for n in args.num_envs:
-        cfg = PPOConfig(num_envs=n, num_minibatches=max(1, n // args.envs_per_minibatch))
+        cfg = PPOConfig(
+            num_envs=n,
+            num_minibatches=max(1, n // args.envs_per_minibatch),
+            central_critic=args.central_critic,
+        )
         r = bench(env_cfg, pool, cfg, args.iterations, args.device)
         print(
             f"{n:>9} {cfg.num_minibatches:>12} {r['env_steps_per_s']:>12,.0f} {r['env']:>6.0%} "
