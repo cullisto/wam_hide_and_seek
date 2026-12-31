@@ -34,6 +34,14 @@ class PPOConfig:
 
     hidden_size: int = 128
 
+    # Estimate the advantages with a separate value network that sees the whole board
+    # (CentralCritic) instead of the value head of the policy, which only knows what one
+    # agent has seen. The policy still acts on its own observations. The critic's epochs
+    # reuse learning_rate and max_grad_norm; its minibatches are single steps, not episodes.
+    central_critic: bool = False
+    critic_epochs: int = 2
+    critic_minibatches: int = 32
+
     # Self-play: probability of facing the latest opponent instead of a past snapshot,
     # number of snapshots kept, and iterations between snapshots. The pool spans the last
     # pool_size * snapshot_interval iterations, about 80% of a run with the defaults above;
@@ -49,6 +57,8 @@ class PPOConfig:
             "update_epochs",
             "num_minibatches",
             "hidden_size",
+            "critic_epochs",
+            "critic_minibatches",
             "pool_size",
             "snapshot_interval",
         ):

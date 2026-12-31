@@ -5,14 +5,21 @@ match with the same settings and seed starts from the same maps and positions, s
 of different policies can be compared directly.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch import nn
 
-from .envs import N_ACTIONS, EnvConfig, HideAndSeekParallelEnv, MapPool, VecHideAndSeek
+from .envs import (
+    N_ACTIONS,
+    BoxStatsEnv,
+    EnvConfig,
+    HideAndSeekParallelEnv,
+    MapPool,
+    VecHideAndSeek,
+)
 from .ppo import ActorCritic, collect_rollout, load_checkpoint
 
 # Training maps are generated from the run's seed (0, 1, 2, ...); this one is kept away
@@ -45,6 +52,8 @@ class MatchResult:
 
     seeker_returns: np.ndarray  # (episodes,), the hiders' returns are the negatives
     chase_steps: int  # steps per episode after the preparation phase
+    # Mean of each of envs.BOX_STATS over the episodes; empty in games without boxes.
+    box_stats: dict[str, float] = field(default_factory=dict)
 
     @property
     def seeker_win_rate(self) -> float:
@@ -84,13 +93,19 @@ def play_match(
 
     The global random state of torch is left as it was.
     """
-    env = VecHideAndSeek(cfg, episodes, map_pool=map_pool, seed=seed)
+    env_class = BoxStatsEnv if cfg.n_boxes else VecHideAndSeek
+    env = env_class(cfg, episodes, map_pool=map_pool, seed=seed)
     with torch.random.fork_rng():
         torch.manual_seed(seed)
         rollout = collect_rollout(env, seeker, hider, learner_is_seeker=True, device=device)
     # All seekers of a team get the same reward, so the first one stands for the team.
     returns = rollout.rewards.sum(dim=0).reshape(episodes, cfg.n_seekers)[:, 0]
-    return MatchResult(returns.cpu().numpy(), cfg.max_steps - cfg.prep_steps)
+    box_stats = (
+        {name: float(values.mean()) for name, values in env.episode_stats.items()}
+        if cfg.n_boxes
+        else {}
+    )
+    return MatchResult(returns.cpu().numpy(), cfg.max_steps - cfg.prep_steps, box_stats)
 
 
 def load_run(

@@ -49,6 +49,10 @@ def main() -> None:
     parser.add_argument("--n-seekers", type=int, default=1)
     parser.add_argument("--n-hiders", type=int, default=1)
     parser.add_argument("--n-boxes", type=int, default=0)
+    parser.add_argument(
+        "--n-long-boxes", type=int, default=0, help="how many of the boxes are long"
+    )
+    parser.add_argument("--long-box-length", type=int, default=EnvConfig().long_box_length)
     parser.add_argument("--view-angle", type=float, default=360.0)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
@@ -57,12 +61,14 @@ def main() -> None:
         n_seekers=args.n_seekers,
         n_hiders=args.n_hiders,
         n_boxes=args.n_boxes,
+        n_long_boxes=args.n_long_boxes,
+        long_box_length=args.long_box_length,
         view_angle=args.view_angle,
     )
     pool = MapPool.generate(cfg, n_maps=1000, seed=args.seed)
     print(
-        f"agents: {cfg.n_seekers} vs {cfg.n_hiders}, boxes: {cfg.n_boxes}, "
-        f"view_angle={cfg.view_angle}"
+        f"agents: {cfg.n_seekers} vs {cfg.n_hiders}, "
+        f"boxes: {cfg.n_boxes} ({cfg.n_long_boxes} long), view_angle={cfg.view_angle}"
     )
     header = ("num_envs", "ms/step", "env-steps/s", "agent-steps/s", "observe")
     print("{:>9} {:>9} {:>13} {:>14} {:>8}".format(*header))
