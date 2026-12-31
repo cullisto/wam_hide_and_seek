@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 import numpy as np, torch
-sys.path.insert(0, "output/search_check")
+sys.path.insert(0, "experiments/search_check")
 import planner_wm as pw, pipeline as pl
 from wam_hide_and_seek.envs.render import render_frame
 from wam_hide_and_seek.world_model import record_games

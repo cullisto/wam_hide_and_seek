@@ -1,6 +1,6 @@
 #!/bin/bash
 # 周ごとの重みでループを1周回す（Git Bash で実行）。run_iter.sh との違いは学習の重みだけ。
-# 使い方: bash output/skills/loop/run_iter_w.sh N PREV_VAE
+# 使い方: bash experiments/skills/loop/run_iter_w.sh N PREV_VAE
 #   N 周目（4 以上）。PREV_VAE は前の周の VAE（例: output/skills/runs/loop3w.pt）。
 #   アーカイブは周ごとのファイル output/skills/loop/it0.npz … it$((N-1)).npz（aiexp にも置いてある）。
 #   学習の重み: 方策 25%、ランダム 25%、アーカイブ 50%（最新の周に半分、残りを過去の周で等分）。
@@ -11,7 +11,7 @@ cd "$(dirname "$0")/../../.."
 export PYTHONIOENCODING=utf-8 SSH_AUTH_SOCK=~/.ssh/agent-aiexp.sock
 PY=.venv/Scripts/python.exe
 R=output/aiexp_team/rooms14_box6_prep32_big_g998_view10c135_2v2_seed0_250M
-B=output/search_check/branch_check.py
+B=experiments/search_check/branch_check.py
 L=output/skills/loop; M=output/skills/runs; O=output/search_check/branch
 NAME=loop${N}w
 
@@ -20,7 +20,7 @@ $PY $B --run $R --method box_tt --maps 1024 --chunk-maps 4 --cands 512 --threads
   --skill $PREV_VAE --p-primitive 0.2 --train-maps --seed-offset $((10000 * N)) \
   --out $L/search${N}w > $L/search${N}w.log 2>&1
 # ②〜④ 選んで、消して、詰める（前のアーカイブとしては空でない最小のもの it0 を渡し、新しい分だけ取り出す）
-$PY output/search_check/loop_archive.py $L/search${N}w $L/it0.npz $L/tmp_archive.npz \
+$PY experiments/search_check/loop_archive.py $L/search${N}w $L/it0.npz $L/tmp_archive.npz \
   --workers 12 > $L/archive${N}w.log 2>&1
 $PY -c "
 import numpy as np
@@ -48,4 +48,4 @@ $PY $B --run $R --maps 1024 --threads 12 --skill $M/$NAME.pt --method random \
   --p-primitive 0 --out $O/$NAME > /dev/null 2>&1
 $PY $B --run $R --maps 1024 --threads 12 --skill $M/$NAME.pt --method box_tt \
   --p-primitive 0.2 --out $O/${NAME}_p02_box_tt > /dev/null 2>&1
-(cd output/search_check && ../../$PY analyze_branch.py branch/$NAME branch/${NAME}_p02_box_tt)
+(cd output/search_check && ../../$PY ../../experiments/search_check/analyze_branch.py branch/$NAME branch/${NAME}_p02_box_tt)

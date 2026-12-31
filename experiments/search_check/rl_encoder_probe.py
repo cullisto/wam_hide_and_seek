@@ -1,5 +1,5 @@
 """符号を選ぶ方策の CNN の中に、盤面の情報がどれだけ残っているか（別の地図の盤面で、小さい読み取り器が当てられる割合）。"""
-import sys; sys.path[:0] = ["output/search_check", "src"]; argv, sys.argv = sys.argv, ["x"]
+import sys; sys.path[:0] = ["experiments/search_check", "src"]; argv, sys.argv = sys.argv, ["x"]
 import numpy as np, torch, torch.nn.functional as F
 from torch import nn
 import code_rl as cr, pipeline as pl, planner_wm as pw

@@ -4,7 +4,7 @@
 #   loop${N}s: 鬼と遊ばせた得点で選ぶ（score_select.py を aiexp の GPU で実行）
 # どちらも学習の重みは run_iter_w.sh と同じ（方策 25%、ランダム 25%、アーカイブ 50%、うち最新の周に半分）。
 # 過去の周のアーカイブは it0.npz … it$((N-1)).npz。
-# 使い方: bash output/skills/loop/run_iter_cmp.sh N PREV_VAE
+# 使い方: bash experiments/skills/loop/run_iter_cmp.sh N PREV_VAE
 # 途中で止めても、同じコマンドでもう一度実行すれば、終わった段階を飛ばして続きから進む。
 set -e
 N=$1; PREV_VAE=$2; P=$((N - 1))
@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../../.."
 export PYTHONIOENCODING=utf-8 SSH_AUTH_SOCK=~/.ssh/agent-aiexp.sock
 PY=.venv/Scripts/python.exe
 R=output/aiexp_team/rooms14_box6_prep32_big_g998_view10c135_2v2_seed0_250M
-B=output/search_check/branch_check.py
+B=experiments/search_check/branch_check.py
 L=output/skills/loop; M=output/skills/runs; O=output/search_check/branch
 AIPY='$HOME/wam_hide_and_seek/.venv/bin/python'
 log() { echo "[$(date +%H:%M:%S)] $*"; }
@@ -31,7 +31,7 @@ if [ -f $L/picks$N.npz ] || ssh -o BatchMode=yes aiexp "test -f ~/wam_peval/pick
 else
 ssh -o BatchMode=yes aiexp "mkdir -p ~/wam_peval/search$N"
 scp -q $L/search$N/*.npz aiexp:wam_peval/search$N/
-scp -q output/search_check/score_select.py output/search_check/pipeline.py aiexp:wam_peval/
+scp -q experiments/search_check/score_select.py experiments/search_check/pipeline.py aiexp:wam_peval/
 ssh -o BatchMode=yes aiexp "cd ~/wam_peval && rm -f picks$N.done && tmux new-session -d -s ss$N \
   'PYTHONPATH=\$HOME/wam_skills/src:\$HOME/wam_peval $AIPY score_select.py search$N picks$N.npz \
    --device cuda --threads 4 --run \$HOME/wam_search/run250M > picks$N.log 2>&1; touch picks$N.done'"
@@ -68,7 +68,7 @@ evaluate() {  # evaluate NAME（32 個の chunk がそろっていれば飛ば�
 new_part() {  # new_part OUT.npz [--picks PICKS]: アーカイブの新しい分だけを保存する
   local OUT=$1; shift
   [ -f $L/$OUT ] && return
-  $PY output/search_check/loop_archive.py $L/search$N $L/it0.npz $L/tmp_$OUT --workers 12 "$@" \
+  $PY experiments/search_check/loop_archive.py $L/search$N $L/it0.npz $L/tmp_$OUT --workers 12 "$@" \
     > $L/${OUT%.npz}.log 2>&1
   $PY -c "
 import numpy as np
@@ -96,6 +96,6 @@ log "得点のアーカイブ 完了"
 train loop${N}s it${N}s.npz
 evaluate loop${N}s
 
-(cd output/search_check && ../../$PY analyze_branch.py branch/loop$((N - 1))w branch/loop${N}w branch/loop${N}s \
+(cd output/search_check && ../../$PY ../../experiments/search_check/analyze_branch.py branch/loop$((N - 1))w branch/loop${N}w branch/loop${N}s \
   branch/loop$((N - 1))w_p02_box_tt branch/loop${N}w_p02_box_tt branch/loop${N}s_p02_box_tt \
   | tee summary_loop${N}_select.txt)

@@ -21,12 +21,6 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import wam_hide_and_seek  # noqa: E402
-
-for extra in (HERE / "dyna_pkg", HERE.parents[1] / ".claude/worktrees/dyna/src/wam_hide_and_seek"):
-    if (extra / "world_model").exists():  # feat/dyna の世界モデルを、コピーせずに読む
-        wam_hide_and_seek.__path__.append(str(extra))
-        break
 import pipeline as pl  # noqa: E402
 from evolve_eval import draw  # noqa: E402
 from planner_eval import REPS, RUN, load_dir  # noqa: E402

@@ -8,7 +8,7 @@
   full256 : 縮めない CNN（4×4 にしない）で256個にしたものを、位置を当てるように最初から学習
 読み取り器は、どれも同じ小さい MLP。学習に使っていない地図の盤面で当てる。
 """
-import sys; sys.path[:0] = ["output/search_check", "src"]
+import sys; sys.path[:0] = ["experiments/search_check", "src"]
 import copy, time, numpy as np, torch, torch.nn.functional as F
 from torch import nn
 from wam_hide_and_seek.skills import SkillVAE

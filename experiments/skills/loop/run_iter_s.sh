@@ -2,7 +2,7 @@
 # 得点で選ぶ方法だけで N 周目を回す（Git Bash で実行）。run_iter_cmp.sh の得点の側と同じ。
 # 過去の周のアーカイブは it0 … it4（4周目までは珍しさで選んだもの）と it5s … it$((N-1))s。
 # 最後に、評価用の256地図で鬼と遊ばせて評価する（aiexp）。
-# 使い方: bash output/skills/loop/run_iter_s.sh N PREV_VAE（例: 6 output/skills/runs/loop5s.pt）
+# 使い方: bash experiments/skills/loop/run_iter_s.sh N PREV_VAE（例: 6 output/skills/runs/loop5s.pt）
 # 環境変数 SEEKER に aiexp の ~/wam_peval からの鬼の方策のパス（seeker_ppo.py の seeker_*.pt）を渡すと、
 # 得点で選ぶ処理と鬼との評価にその鬼を使う（案C）。ファイルができるまで待ってから始める。
 # 環境変数 PER_MAP で、得点で選ぶときに地図ごとに残す本数を変えられる（既定は 16）。
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/../../.."
 export PYTHONIOENCODING=utf-8 SSH_AUTH_SOCK=~/.ssh/agent-aiexp.sock
 PY=.venv/Scripts/python.exe
 R=output/aiexp_team/rooms14_box6_prep32_big_g998_view10c135_2v2_seed0_250M
-B=output/search_check/branch_check.py
+B=experiments/search_check/branch_check.py
 L=output/skills/loop; M=output/skills/runs; O=output/search_check/branch
 AIPY='$HOME/wam_hide_and_seek/.venv/bin/python'
 log() { echo "[$(date +%H:%M:%S)] $*"; }
@@ -36,7 +36,7 @@ if [ -n "$SEEKER" ]; then
 fi
 ssh -o BatchMode=yes aiexp "mkdir -p ~/wam_peval/search$N"
 scp -q $L/search$N/*.npz aiexp:wam_peval/search$N/
-scp -q output/search_check/score_select.py output/search_check/pipeline.py aiexp:wam_peval/
+scp -q experiments/search_check/score_select.py experiments/search_check/pipeline.py aiexp:wam_peval/
 ssh -o BatchMode=yes aiexp "cd ~/wam_peval && rm -f picks$N.done && tmux new-session -d -s ss$N \
   'PYTHONPATH=\$HOME/wam_skills/src:\$HOME/wam_peval $AIPY score_select.py search$N picks$N.npz ${SEEKER:+--seeker $SEEKER} --per-map ${PER_MAP:-16} \
    --device cuda --threads 4 --run \$HOME/wam_search/run250M > picks$N.log 2>&1; touch picks$N.done'"
@@ -75,7 +75,7 @@ evaluate() {  # evaluate NAME（32 個の chunk がそろっていれば飛ば�
 new_part() {  # new_part OUT.npz [--picks PICKS]: アーカイブの新しい分だけを保存する
   local OUT=$1; shift
   [ -f $L/$OUT ] && return
-  $PY output/search_check/loop_archive.py $L/search$N $L/it0.npz $L/tmp_$OUT --workers 12 "$@" \
+  $PY experiments/search_check/loop_archive.py $L/search$N $L/it0.npz $L/tmp_$OUT --workers 12 "$@" \
     > $L/${OUT%.npz}.log 2>&1
   $PY -c "
 import numpy as np
@@ -97,14 +97,14 @@ log "得点のアーカイブ 完了"
 train loop${N}s it${N}s.npz
 evaluate loop${N}s
 
-(cd output/search_check && ../../$PY analyze_branch.py branch/loop$((N - 1))s branch/loop${N}s \
+(cd output/search_check && ../../$PY ../../experiments/search_check/analyze_branch.py branch/loop$((N - 1))s branch/loop${N}s \
   branch/loop$((N - 1))s_p02_box_tt branch/loop${N}s_p02_box_tt | tee summary_loop${N}s.txt)
 
 # 鬼と遊ばせて評価する（評価用の256地図 = 最初の8 chunk）
 if [ ! -f output/search_check/peval/loop${N}s.npz ]; then
   ssh -o BatchMode=yes aiexp "mkdir -p ~/wam_peval/branch/loop${N}s"
   scp -q $O/loop${N}s/chunk00[0-7].npz aiexp:wam_peval/branch/loop${N}s/
-  scp -q output/search_check/planner_eval.py aiexp:wam_peval/
+  scp -q experiments/search_check/planner_eval.py aiexp:wam_peval/
   ssh -o BatchMode=yes aiexp "cd ~/wam_peval && PYTHONPATH=\$HOME/wam_skills/src:\$HOME/wam_peval $AIPY planner_eval.py \
     out$N loop${N}s=branch/loop${N}s ${SEEKER:+loop$((N - 1))s=branch/loop$((N - 1))s random=branch/eval_random --seeker $SEEKER} --maps 256 --device cuda --batch 4096 --threads 4 \
     --run \$HOME/wam_search/run250M > peval$N.log 2>&1"

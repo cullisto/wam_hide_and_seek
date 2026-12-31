@@ -1,5 +1,5 @@
 """味方・箱・自分の位置だけを変えたとき、符号の選び方（事前分布）と行動がどれだけ変わるか。評価側の地図の盤面で測る。"""
-import sys; sys.path[:0] = ["output/search_check", "src"]; sys.argv = ["x", "vae44", "0"]
+import sys; sys.path[:0] = ["experiments/search_check", "src"]; sys.argv = ["x", "vae44", "0"]
 import numpy as np, torch
 from wam_hide_and_seek.skills import SkillVAE
 from wam_hide_and_seek.skills.board import PrepEpisodes, render

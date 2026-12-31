@@ -30,7 +30,24 @@ uv run pytest
 - `src/wam_hide_and_seek/envs/`：かくれんぼ環境（学習用のバッチ環境 `VecHideAndSeek` と、PettingZoo 形式の `HideAndSeekParallelEnv`）。`EnvConfig(n_boxes=2)` で、つかんで運べる箱と、隠れる側だけが使える固定が加わる（既定は箱なし）。`n_long_boxes=3` を足すと、そのうち3個が1×3マスの細長い箱になる（長さは `long_box_length`。向きは試合ごとにランダムで、運んでも変わらない）。`EnvConfig(n_rooms=(1, 4))` で、ランダムな壁の代わりに、出入口が1マスの部屋に分かれたマップになる。`EnvConfig(team_start_distance=2)` で、味方どうしが2歩以内の近さから始まる（既定は全員ばらばら）
 - `src/wam_hide_and_seek/ppo/`：PPO の自己対戦（方策ネットワーク、盤面全体を見る価値ネットワーク、データ収集、更新、過去の相手のプール）
 - `src/wam_hide_and_seek/world_model/`：世界モデル（盤面の変化と、見える範囲を予測するネットワーク）と、その中で行う想像の試合。細長い箱には未対応
+- `src/wam_hide_and_seek/skills/`：準備中の行動のかたまりを符号にまとめる VAE（計画の候補を作る。学習は `scripts/train_skill_vae.py`）
 - `src/wam_hide_and_seek/evaluation.py`：学習した方策の読み込み、対戦、勝率などの集計、録画
 - `scripts/`：PPO の学習、評価、速度計測、動画作成のスクリプト
 - `notebooks/`：Colab で学習するためのノートブック
+- `experiments/`：探索・世界モデルの中での計画・候補作りの強化学習の実験に使ったスクリプト（下の「実験のスクリプト」）
 - `tests/`：テスト
+
+## 実験のスクリプト
+
+`experiments/` は、実験に使ったスクリプトを、ほぼそのまま残したもの。書き方をそろえていないので ruff の対象から外してあり、テストもない。
+
+- `experiments/search_check/`：探索、試合のたびの計画、候補を作る VAE の強化学習、それらの測定。使い方は各スクリプトの冒頭
+- `experiments/skills/loop/`：「探索 → 手順を選ぶ → VAE を学習 → 評価」を1周回すシェルスクリプト（Git Bash 用。学習は SSH でつないだ GPU マシンで行う）
+
+リポジトリの一番上で実行する。重みと結果は git に入れていないので、`output/search_check/` と `output/skills/` に別に用意する。たとえば、候補を増やした計画の結果を比べる：
+
+```sh
+uv run python experiments/search_check/rl_many_compare.py best16 x4 pre
+```
+
+例外は `code_rl.py`、`il_rank.py`、`il_demo_check.py`、`pos_head.py`、`rl_many_cands.py`、`rl_many_wmreplay.py`、`rl_spread.py`。GPU マシンの1つのフォルダーに、スクリプトと重みを並べて動かしたときのパスのまま（`loop8s.pt`、`branch/loop8s` など）になっている。

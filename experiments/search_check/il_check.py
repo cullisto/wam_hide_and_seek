@@ -21,7 +21,7 @@ import torch.nn.functional as F
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import planner_wm as pw  # noqa: E402  （world_model を読めるようにする）
+import planner_wm as pw  # noqa: E402
 import pipeline as pl  # noqa: E402
 from search_check import cut_off  # noqa: E402
 from wam_hide_and_seek.envs import visible_from_windows  # noqa: E402

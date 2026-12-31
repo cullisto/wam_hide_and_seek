@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../.."
 export PYTHONIOENCODING=utf-8 SSH_AUTH_SOCK=~/.ssh/agent-aiexp.sock
 PY=.venv/Scripts/python.exe; NAME=loop8f
 R=output/aiexp_team/rooms14_box6_prep32_big_g998_view10c135_2v2_seed0_250M
-B=output/search_check/branch_check.py; O=output/search_check/branch
+B=experiments/search_check/branch_check.py; O=output/search_check/branch
 L=output/skills/loop; M=output/skills/runs; V=output/search_check/peval
 AIPY='$HOME/wam_hide_and_seek/.venv/bin/python'
 log() { echo "[$(date +%H:%M:%S)] $*"; }
@@ -45,7 +45,7 @@ peval() {
 peval & PID=$!
 [ -f $O/${NAME}_p02_box_tt/chunk031.npz ] || $PY $B --run $R --maps 1024 --threads 12 --skill $M/$NAME.pt \
   --method box_tt --p-primitive 0.2 --out $O/${NAME}_p02_box_tt > /dev/null 2>&1
-(cd output/search_check && ../../$PY analyze_branch.py branch/loop7s branch/loop8s branch/$NAME \
+(cd output/search_check && ../../$PY ../../experiments/search_check/analyze_branch.py branch/loop7s branch/loop8s branch/$NAME \
   branch/loop7s_p02_box_tt branch/loop8s_p02_box_tt branch/${NAME}_p02_box_tt | tee summary_$NAME.txt)
 log "候補 完了"
 wait $PID
