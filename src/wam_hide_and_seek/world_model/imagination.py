@@ -81,10 +81,10 @@ def imagine_rollout(
 
 
 def join_rollouts(first: Rollout, second: Rollout) -> Rollout:
-    """One rollout with the agents of both."""
-    return Rollout(
-        **{
-            name: torch.cat([getattr(first, name), getattr(second, name)], dim=1)
-            for name in Rollout.__dataclass_fields__
-        }
-    )
+    """One rollout with the agents of both. Fields that neither recorded stay ``None``."""
+    joined = {}
+    for name in Rollout.__dataclass_fields__:
+        parts = [getattr(first, name), getattr(second, name)]
+        if any(part is not None for part in parts):
+            joined[name] = torch.cat(parts, dim=1)
+    return Rollout(**joined)

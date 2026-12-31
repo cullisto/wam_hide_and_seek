@@ -89,7 +89,11 @@ def test_imagined_rollout_equals_the_real_one_with_true_rules(learner_is_seeker:
     torch.manual_seed(5)
     imagined = imagine_rollout(TrueGame(env), env, learner, opponent, learner_is_seeker)
     for name in real.__dataclass_fields__:
-        assert torch.equal(getattr(real, name), getattr(imagined, name)), name
+        expected, actual = getattr(real, name), getattr(imagined, name)
+        if expected is None:  # critic_obs, recorded only if asked for
+            assert actual is None, name
+        else:
+            assert torch.equal(expected, actual), name
 
 
 def test_recorded_steps_belong_together() -> None:
